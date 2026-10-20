@@ -8,15 +8,9 @@ on:
 jobs:
   build:
     runs-on: macos-latest
-    name: Build (${{ matrix.scheme }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - scheme: rootful
-            args: ""
-          - scheme: roothide
-            args: "THEOS_PACKAGE_SCHEME=roothide"
+    name: Build (roothide)
+    env:
+      THEOS_PACKAGE_SCHEME: roothide
 
     steps:
       - uses: actions/checkout@v4
@@ -26,7 +20,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/theos
-          key: theos-${{ runner.os }}-${{ matrix.scheme }}-v3
+          key: theos-${{ runner.os }}-roothide-v3
 
       - name: Install build deps
         run: |
@@ -41,34 +35,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ "${{ matrix.scheme }}" = "roothide" ]; then
-            # roothide 官方 theos（vendor 子模块含 roothide headers/lib/mod）
-            git clone --recursive --depth 1 https://github.com/roothide/theos.git $HOME/theos
-            curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
-            unzip -q master.zip -d $HOME/theos/sdks_tmp
-            mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
-            rm -rf master.zip $HOME/theos/sdks_tmp
-          else
-            git clone --depth 1 https://github.com/theos/theos.git $HOME/theos
-            export THEOS=$HOME/theos
-            $THEOS/bin/update-theos
-            $THEOS/bin/install-sdk latest
-          fi
+          # roothide 官方 theos（vendor 子模块含 roothide headers/lib/mod）
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git $HOME/theos
+          curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
+          unzip -q master.zip -d $HOME/theos/sdks_tmp
+          mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
+          rm -rf master.zip $HOME/theos/sdks_tmp
 
-      - name: Build package (${{ matrix.scheme }})
+      - name: Build package
         run: |
           export THEOS=$HOME/theos
-          make package FINALPACKAGE=1 ${{ matrix.args }}
-
-      - name: Rename deb
-        run: |
-          cd packages
-          for f in *.deb; do mv "$f" "${f%.deb}_${{ matrix.scheme }}.deb"; done
+          make package FINALPACKAGE=1
 
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AppPro-deb-${{ matrix.scheme }}
+          name: AppPro-deb-roothide
           path: packages/*.deb
 
       - name: Release on tag
