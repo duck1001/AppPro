@@ -505,7 +505,7 @@
         [self.appData deleteAppWithCompletion:^(BOOL success) {
             [loading dismissViewControllerAnimated:YES completion:^{
                 if (success) {
-                    [self.dataViewController dismissAppDataControllerAnimated:YES completion:nil];
+                    [self.dataViewController dismiss];
                 } else {
                     [self showConfirmationAlertWithTitle:@"删除失败"
                                                  message:@"系统拒绝了卸载请求，请确认应用存在且设备已越狱。"
