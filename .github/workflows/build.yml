@@ -39,17 +39,22 @@ jobs:
 
       - name: Patch roothide scheme
         if: matrix.scheme == 'roothide'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cd $HOME/theos
-          # roothide 官方 theos 分支覆盖（保留 vendor/sdks，覆盖 makefiles/bin）
-          git clone --depth 1 https://github.com/roothide/theos.git /tmp/theos-rh
-          cp -R /tmp/theos-rh/makefiles $HOME/theos/
-          cp -R /tmp/theos-rh/bin $HOME/theos/ 2>/dev/null || true
-          mkdir -p $HOME/theos/vendor/mod
-          cp -R /tmp/theos-rh/vendor/mod $HOME/theos/vendor/
-          cp -R /tmp/theos-rh/vendor/include $HOME/theos/vendor/ 2>/dev/null || true
-          cp -R /tmp/theos-rh/vendor/lib $HOME/theos/vendor/ 2>/dev/null || true
-          echo "roothide scheme patched"
+          # roothide 官方 theos 整仓替换（vendor 子模块含 roothide headers/lib/mod）
+          rm -rf $HOME/theos
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git $HOME/theos
+          # dm.pl
+          sudo mkdir -p /usr/local/bin
+          curl -L https://github.com/theos/dm.pl/raw/master/dm.pl -o /usr/local/bin/dm.pl
+          sudo chmod +x /usr/local/bin/dm.pl
+          # sdk
+          curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
+          unzip -q master.zip -d $HOME/theos/sdks_tmp
+          mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
+          rm -rf master.zip $HOME/theos/sdks_tmp
+          echo "roothide theos ready"
 
       - name: Build package (${{ matrix.scheme }})
         run: make package FINALPACKAGE=1 ${{ matrix.args }}
