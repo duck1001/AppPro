@@ -22,7 +22,7 @@
 @property (nonatomic, strong) NSMutableArray<ADActionButton *> *buttons;
 @end
 
-static const CGFloat kADRowHeight = 78.0;
+static const CGFloat kADRowHeight = 80.0;
 static const CGFloat kADRowSpacing = 8.0;
 
 
@@ -107,7 +107,7 @@ static const CGFloat kADRowSpacing = 8.0;
     view.nameLabel.tag = 2;
     view.nameLabel.userInteractionEnabled = NO;
     view.nameLabel.textAlignment = NSTextAlignmentCenter;
-    view.nameLabel.font = [UIFont systemFontOfSize:10];
+    view.nameLabel.font = [UIFont systemFontOfSize:9.5];
     view.nameLabel.numberOfLines = 1;
     view.nameLabel.adjustsFontSizeToFitWidth = YES;
     view.nameLabel.minimumScaleFactor = 0.75;
@@ -115,8 +115,8 @@ static const CGFloat kADRowSpacing = 8.0;
     view.nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:view.nameLabel];
     [view.nameLabel.topAnchor constraintEqualToAnchor:view.actionImageView.bottomAnchor constant:3].active = YES;
-    [view.nameLabel.leadingAnchor constraintEqualToAnchor:view.leadingAnchor constant:1].active = YES;
-    [view.nameLabel.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:-1].active = YES;
+    [view.nameLabel.leadingAnchor constraintEqualToAnchor:view.leadingAnchor].active = YES;
+    [view.nameLabel.trailingAnchor constraintEqualToAnchor:view.trailingAnchor].active = YES;
 
     if (detail && detail.length > 0) {
 
@@ -124,7 +124,7 @@ static const CGFloat kADRowSpacing = 8.0;
         view.detailLabel.tag = 3;
         view.detailLabel.userInteractionEnabled = NO;
         view.detailLabel.textAlignment = NSTextAlignmentCenter;
-        view.detailLabel.font = [UIFont systemFontOfSize:9];
+        view.detailLabel.font = [UIFont systemFontOfSize:8.5];
         view.detailLabel.adjustsFontSizeToFitWidth = YES;
         view.detailLabel.minimumScaleFactor = 0.8;
         [view.detailLabel setText:detail];

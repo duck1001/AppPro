@@ -41,13 +41,19 @@
     gestureRecognizer.numberOfTapsRequired = 1;
     [self addGestureRecognizer:gestureRecognizer];
     
-    self.chevronDown = [[ADHelper imageNamed:@"ChevronDown"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    self.chevronUp = [[ADHelper imageNamed:@"ChevronUp"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    if (@available(iOS 13.0, *)) {
+        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:12 weight:UIImageSymbolWeightSemibold];
+        self.chevronDown = [[UIImage systemImageNamed:@"chevron.down" withConfiguration:config] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        self.chevronUp = [[UIImage systemImageNamed:@"chevron.up" withConfiguration:config] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    } else {
+        self.chevronDown = [[ADHelper imageNamed:@"ChevronDown"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        self.chevronUp = [[ADHelper imageNamed:@"ChevronUp"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
     self.chevronImageView = [[UIImageView alloc] initWithImage:self.chevronDown];
     [self addSubview:self.chevronImageView];
     self.chevronImageView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.chevronImageView.widthAnchor constraintEqualToConstant:19].active = YES;
-    [self.chevronImageView.heightAnchor constraintEqualToConstant:10].active = YES;
+    [self.chevronImageView.widthAnchor constraintEqualToConstant:16].active = YES;
+    [self.chevronImageView.heightAnchor constraintEqualToConstant:16].active = YES;
     [self.chevronImageView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor].active = YES;
     [self.chevronImageView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-15].active = YES;
     

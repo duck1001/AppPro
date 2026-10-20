@@ -61,10 +61,10 @@
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"TextCellIdentifier"];
             cell.backgroundColor = [UIColor clearColor];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.accessoryType = UITableViewCellAccessoryNone;
-            cell.textLabel.font = [UIFont systemFontOfSize:15];
-            cell.detailTextLabel.font = [UIFont systemFontOfSize:13];
+            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+            cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
+            cell.textLabel.font = [UIFont systemFontOfSize:14.5];
+            cell.detailTextLabel.font = [UIFont systemFontOfSize:12.5];
         }
         [ADAppearance applyStylesToCell:cell];
         if (indexPath.row == 0) {
@@ -83,9 +83,9 @@
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"ExpandableTextCellIdentifier"];
             cell.backgroundColor = [UIColor clearColor];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.accessoryType = UITableViewCellAccessoryNone;
-            cell.textLabel.font = [UIFont systemFontOfSize:15];
+            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+            cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
+            cell.textLabel.font = [UIFont systemFontOfSize:14.5];
         }
         [ADAppearance applyStylesToCell:cell];
         if (indexPath.section == 1) {
@@ -115,7 +115,11 @@
 #pragma mark - UITableViewDelegate
 
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section {
-    return section == 0 ? 35 : 25;
+    return section == 0 ? 38 : 30;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return indexPath.section == 0 ? 46 : 44;
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section {
@@ -124,6 +128,21 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+
+    if (indexPath.section == 0) {
+        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+        NSString *text = cell.detailTextLabel.text;
+        if (text.length) [[UIPasteboard generalPasteboard] setString:text];
+        return;
+    }
+
+    if (indexPath.section != 5) {
+        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+        NSString *text = cell.textLabel.text;
+        if (text.length) [[UIPasteboard generalPasteboard] setString:text];
+        return;
+    }
+
     if (indexPath.section == 5) {
         NSString *entitlementIdentifier = [self.appData.entitlementsIdentifiers objectAtIndex:indexPath.row];
         NSString *detailText = [NSString stringWithFormat:@"%@",[self.appData.entitlements objectForKey:entitlementIdentifier]];

@@ -12,6 +12,8 @@
 #import "ADTitleSectionHeaderView.h"
 #import "ADStoreClient.h"
 #import "ADDowngradeViewController.h"
+#import "ADRoothideManager.h"
+#import "ADProgressHUD.h"
 
 @implementation ADMainDataSource
 
@@ -232,6 +234,14 @@
                     [self confirmUninstallKeepingData:keep];
                 }];
 
+                // 清理全部运行中 App 缓存
+                [actionsBar addItemWithTitle:@"清理所有缓存"
+                                      detail:nil
+                                       image:[ADHelper actionImage:@"sparkles" fallback:@"ClearCache"]
+                                     handler:^{
+                    [self runGlobalCacheClean];
+                }];
+
                 // Set Cache Size
                 [actionsBar showLoadingIndicatorForItemAtIndex:1];
                 [self.appData getCachesDirectorySizeWithCompletion:^(NSString *formattedSize) {
@@ -373,7 +383,40 @@
                                                         actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
             NSMutableArray<UIMenuElement *> *actions = [NSMutableArray new];
 
-            // 降级：子菜单里可以切换接口
+            // 1) 清理全部缓存
+            UIImage *sparkIcon = [ADHelper sfSymbol:@"sparkles" pointSize:20];
+            UIAction *cleanAction = [UIAction actionWithTitle:@"清理所有缓存"
+                                                        image:sparkIcon
+                                                   identifier:nil
+                                                      handler:^(__kindof UIAction * _Nonnull a) {
+                [self runGlobalCacheClean];
+            }];
+            [actions addObject:cleanAction];
+
+            // 2) RootHide 黑名单开关
+            ADRoothideManager *rootHide = [ADRoothideManager sharedInstance];
+            if ([rootHide isAvailable]) {
+                BOOL blacklisted = [rootHide isAppBlacklisted:self.appData.bundleIdentifier];
+                NSString *title = blacklisted ? @"移出 RootHide 黑名单" : @"加入 RootHide 黑名单";
+                UIImage *icon = [ADHelper sfSymbol:(blacklisted ? @"shield.slash" : @"shield.lefthalf.filled") pointSize:20];
+                UIAction *blacklistAction = [UIAction actionWithTitle:title
+                                                                image:icon
+                                                           identifier:nil
+                                                              handler:^(__kindof UIAction * _Nonnull a) {
+                    BOOL now = [rootHide isAppBlacklisted:self.appData.bundleIdentifier];
+                    BOOL ok = [rootHide setApp:self.appData.bundleIdentifier blacklisted:!now];
+                    if (!ok) {
+                        [self showConfirmationAlertWithTitle:@"操作失败"
+                                                     message:@"无法写入 RootHide 配置，请确认已安装 RootHide。"
+                                                confirmTitle:@"好"
+                                               confirmStyle:UIAlertActionStyleCancel
+                                             confirmHandler:nil];
+                    }
+                }];
+                [actions addObject:blacklistAction];
+            }
+
+            // 3) 降级（子菜单切换接口）
             NSArray<NSString *> *sourceNames = [[ADStoreClient sharedInstance] sourceDisplayNames];
             NSInteger current = [ADStoreClient sharedInstance].source;
             NSMutableArray<UIAction *> *sourceActions = [NSMutableArray new];
@@ -398,17 +441,7 @@
             }
             [actions addObject:downgradeMenu];
 
-            // 清理所有运行中 App 的缓存
-            UIImage *broomIcon = [ADHelper sfSymbol:@"sparkles" pointSize:20];
-            UIAction *cleanAction = [UIAction actionWithTitle:@"清理全部 App 缓存"
-                                                        image:broomIcon
-                                                   identifier:nil
-                                                      handler:^(__kindof UIAction * _Nonnull a) {
-                [self clearCachesOfRunningApps];
-            }];
-            [actions addObject:cleanAction];
-
-            // 彻底删除
+            // 4) 彻底删除
             UIImage *trashIcon = [ADHelper sfSymbol:@"trash.fill" pointSize:20];
             UIAction *deleteAction = [UIAction actionWithTitle:@"彻底删除应用"
                                                          image:trashIcon
@@ -496,26 +529,32 @@
         sheet.prefersGrabberVisible = YES;
         sheet.preferredCornerRadius = 22;
     }
-    UIViewController *presenter = self.dataViewController.presentingViewController ?: self.dataViewController;
-    [presenter presentViewController:nav animated:YES completion:nil];
+    [self.dataViewController presentViewController:nav animated:YES completion:nil];
 }
 
 #pragma mark - 清理运行中 App 缓存
 
-- (void)clearCachesOfRunningApps {
-    UIAlertController *loading = [UIAlertController alertControllerWithTitle:@"正在清理" message:@"清理运行中 App 的缓存…" preferredStyle:UIAlertControllerStyleAlert];
-    [self.dataViewController presentViewController:loading animated:YES completion:nil];
+- (void)runGlobalCacheClean {
+    UIViewController *presenter = self.dataViewController.presentingViewController ?: self.dataViewController;
 
-    [ADHelper clearCachesOfRunningApplicationsWithCompletion:^(NSInteger count, NSString *formattedSize) {
-        [loading dismissViewControllerAnimated:YES completion:^{
-            [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
-            [self showConfirmationAlertWithTitle:@"清理完成"
-                                         message:[NSString stringWithFormat:@"已清理 %ld 个运行中的 App，释放约 %@ 缓存。", (long)count, formattedSize ?: @"0 KB"]
-                                    confirmTitle:@"好"
-                                   confirmStyle:UIAlertActionStyleCancel
-                                 confirmHandler:nil];
+    // 点击即关闭面板菜单
+    [self.dataViewController dismiss];
+
+    ADProgressHUD *hud = [[ADProgressHUD alloc] initWithTitle:@"正在清理缓存"];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [presenter presentViewController:hud animated:YES completion:^{
+            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total) {
+                CGFloat p = total > 0 ? (CGFloat)done / (CGFloat)total : 1.0;
+                [hud updateProgress:p];
+            } completion:^(NSInteger count) {
+                [hud updateProgress:1.0];
+                [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    [hud dismissViewControllerAnimated:YES completion:nil];
+                });
+            }];
         }];
-    }];
+    });
 }
 
 #pragma mark - 卸载 / 删除

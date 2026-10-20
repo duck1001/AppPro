@@ -164,7 +164,16 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     switch (section) {
-        case 1: return @"上滑手势：在图标上向上轻扫打开面板；长按 app 图标：在系统菜单里显示「App Pro」入口";
+        case 1: return @"上滑手势：在应用图标上向上轻扫打开面板。\n\
+长按图标：系统菜单里有「App Pro」「清理所有缓存」「加入/移出 RootHide 黑名单」三项，状态实时更新。\n\
+角标：自定义或清除应用角标。\n\
+清除缓存：只删该应用 Caches 与 tmp。\n\
+清除数据：删 Library / Documents / tmp 并重置权限。\n\
+清理所有缓存：一键清理全部运行中 App 的缓存，环形进度显示，不用确认。\n\
+降级：读取版本历史（bilin / iosdump），可复制版本号与外部版本 ID；某个接口失败会自动切换并提示。\n\
+卸载：按「卸载方式」执行，默认彻底删除（含数据），TrollStore 应用同样可卸载。\n\
+RootHide 黑名单：写入 RootHideConfig.plist，jbroot 目录随机后缀会自动识别。\n\
+打开目录需要安装 Filza。";
         default: return nil;
     }
 }

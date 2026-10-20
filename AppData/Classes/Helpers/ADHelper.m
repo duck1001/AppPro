@@ -144,55 +144,127 @@
     return total;
 }
 
-+ (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger, NSString *))completion {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSFileManager *fm = [NSFileManager defaultManager];
-        NSArray *containers = [self runningApplicationContainers];
-        NSInteger cleaned = 0;
-        unsigned long long freed = 0;
++ (void)clearDirectoryContents:(NSURL *)dir {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSArray *children = [fm contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    for (NSURL *child in children) {
+        [fm removeItemAtURL:child error:nil];
+    }
+}
 
-        for (NSURL *container in containers) {
-            NSArray *targets = @[[container URLByAppendingPathComponent:@"Library/Caches"],
-                                 [container URLByAppendingPathComponent:@"tmp"]];
-            BOOL didClean = NO;
-            for (NSURL *dir in targets) {
-                if (![fm fileExistsAtPath:dir.path]) continue;
-                freed += [self directorySize:dir];
-                NSArray *children = [fm contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
-                for (NSURL *child in children) {
-                    if ([fm removeItemAtURL:child error:nil]) didClean = YES;
-                }
-            }
-            if (didClean) cleaned++;
++ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger, NSInteger))progress
+                                          completion:(void (^)(NSInteger))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSArray *containers = [self runningApplicationContainers];
+        NSInteger total = containers.count;
+        if (total == 0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (progress) progress(0, 0);
+                if (completion) completion(0);
+            });
+            return;
         }
 
-        NSString *formatted = [NSByteCountFormatter stringFromByteCount:(long long)freed countStyle:NSByteCountFormatterCountStyleFile];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(cleaned, formatted);
+        dispatch_group_t group = dispatch_group_create();
+        dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
+        __block NSInteger done = 0;
+        __block NSInteger cleaned = 0;
+        NSObject *lock = [NSObject new];
+
+        for (NSURL *container in containers) {
+            dispatch_group_async(group, queue, ^{
+                BOOL did = NO;
+                for (NSURL *dir in @[[container URLByAppendingPathComponent:@"Library/Caches"],
+                                     [container URLByAppendingPathComponent:@"tmp"]]) {
+                    if (![[NSFileManager defaultManager] fileExistsAtPath:dir.path]) continue;
+                    [self clearDirectoryContents:dir];
+                    did = YES;
+                }
+                @synchronized (lock) {
+                    done++;
+                    if (did) cleaned++;
+                    NSInteger d = done, t = total, c = cleaned;
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        if (progress) progress(d, t);
+                        (void)c;
+                    });
+                }
+            });
+        }
+
+        dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+            if (completion) completion(cleaned);
         });
     });
 }
 
++ (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger, NSString *))completion {
+    [self clearCachesOfRunningApplicationsWithProgress:nil completion:^(NSInteger count) {
+        if (completion) completion(count, nil);
+    }];
+}
+
+
+#pragma mark - 长按菜单项（实时状态）
+
++ (NSString *)bundleIdentifierForIconView:(id)iconView {
+    @try {
+        id icon = [iconView respondsToSelector:@selector(icon)] ? [iconView valueForKey:@"icon"] : nil;
+        id application = [icon respondsToSelector:@selector(application)] ? [icon valueForKey:@"application"] : nil;
+        NSString *bundleID = [application respondsToSelector:@selector(bundleIdentifier)] ? [application valueForKey:@"bundleIdentifier"] : nil;
+        if ([bundleID isKindOfClass:[NSString class]] && bundleID.length) return bundleID;
+    } @catch (NSException *e) {}
+    return nil;
+}
+
++ (SBSApplicationShortcutItem *)shortcutItemWithTitle:(NSString *)title type:(NSString *)type symbol:(NSString *)symbol {
+    SBSApplicationShortcutItem *item = [[NSClassFromString(@"SBSApplicationShortcutItem") alloc] init];
+    item.localizedTitle = title;
+    item.type = type;
+    NSData *iconData = nil;
+    if (@available(iOS 13.0, *)) {
+        UIImage *image = [self sfSymbol:symbol pointSize:26];
+        if (image) iconData = UIImagePNGRepresentation(image);
+    }
+    if (iconData) {
+        SBSApplicationShortcutCustomImageIcon *iconImage = [[NSClassFromString(@"SBSApplicationShortcutCustomImageIcon") alloc] initWithImagePNGData:iconData];
+        [item setIcon:iconImage];
+    }
+    return item;
+}
+
++ (BOOL)rootHideAvailable {
+    Class managerClass = NSClassFromString(@"ADRoothideManager");
+    id manager = [managerClass respondsToSelector:@selector(sharedInstance)] ? [managerClass performSelector:@selector(sharedInstance)] : nil;
+    return manager ? (BOOL)[manager performSelector:@selector(isAvailable)] : NO;
+}
+
++ (BOOL)isBlacklisted:(NSString *)bundleID {
+    Class managerClass = NSClassFromString(@"ADRoothideManager");
+    id manager = [managerClass respondsToSelector:@selector(sharedInstance)] ? [managerClass performSelector:@selector(sharedInstance)] : nil;
+    return manager ? (BOOL)[manager performSelector:@selector(isAppBlacklisted:) withObject:bundleID] : NO;
+}
 
 + (NSArray *)applicationShortcutItems {
+    return [self applicationShortcutItemsForBundleIdentifier:nil];
+}
+
++ (NSArray *)applicationShortcutItemsForBundleIdentifier:(NSString *)bundleIdentifier {
     NSMutableArray *items = [NSMutableArray array];
 
     SBSApplicationShortcutItem *appItem = [self applicationShortcutItem];
     if (appItem) [items addObject:appItem];
 
-    SBSApplicationShortcutItem *clearItem = [[NSClassFromString(@"SBSApplicationShortcutItem") alloc] init];
-    clearItem.localizedTitle = @"清理全部缓存";
-    clearItem.type = kSBApplicationShortcutClearCachesType;
-    NSData *iconData = nil;
-    if (@available(iOS 13.0, *)) {
-        UIImage *image = [self sfSymbol:@"sparkles" pointSize:26];
-        if (image) iconData = UIImagePNGRepresentation(image);
+    [items addObject:[self shortcutItemWithTitle:@"清理所有缓存"
+                                            type:kSBApplicationShortcutClearCachesType
+                                          symbol:@"sparkles"]];
+
+    if (bundleIdentifier.length && [self rootHideAvailable]) {
+        BOOL blacklisted = [self isBlacklisted:bundleIdentifier];
+        [items addObject:[self shortcutItemWithTitle:(blacklisted ? @"移出 RootHide 黑名单" : @"加入 RootHide 黑名单")
+                                                type:(blacklisted ? kSBApplicationShortcutBlacklistRemoveType : kSBApplicationShortcutBlacklistAddType)
+                                              symbol:(blacklisted ? @"shield.slash" : @"shield.lefthalf.filled")]];
     }
-    if (iconData) {
-        SBSApplicationShortcutCustomImageIcon *iconImage = [[NSClassFromString(@"SBSApplicationShortcutCustomImageIcon") alloc] initWithImagePNGData:iconData];
-        [clearItem setIcon:iconImage];
-    }
-    if (clearItem) [items addObject:clearItem];
     return items;
 }
 

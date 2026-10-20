@@ -1,4 +1,6 @@
 #import "ADDataViewController.h"
+#import "ADRoothideManager.h"
+#import "ADProgressHUD.h"
 
 %group SHARED_HOOKS
 
@@ -73,7 +75,8 @@
 - (void)setApplicationShortcutItems:(NSArray *)items {
     if ([ADSettings forceTouchMenuEnabled] && [self ad_isSupportedIcon]) {
         NSMutableArray *newItems = [NSMutableArray arrayWithArray:items?:@[]];
-        NSArray *appProItems = [ADHelper applicationShortcutItems];
+        NSString *bundleID = [ADHelper bundleIdentifierForIconView:self];
+        NSArray *appProItems = [ADHelper applicationShortcutItemsForBundleIdentifier:bundleID];
         for (NSInteger i = (NSInteger)appProItems.count - 1; i >= 0; i--) {
             [newItems insertObject:appProItems[i] atIndex:0];
         }
@@ -87,27 +90,36 @@
     NSLog(@"[AppData]: iconView: %@",iconView);
     if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
         [ADDataViewController presentControllerFromSBIconView:iconView fromContextMenu:YES];
+    } else if ([item.type isEqualToString:kSBApplicationShortcutBlacklistAddType]
+               || [item.type isEqualToString:kSBApplicationShortcutBlacklistRemoveType]) {
+        BOOL add = [item.type isEqualToString:kSBApplicationShortcutBlacklistAddType];
+        ADRoothideManager *manager = [ADRoothideManager sharedInstance];
+        [manager setApp:bundleID blacklisted:add];
     } else if ([item.type isEqualToString:kSBApplicationShortcutClearCachesType]) {
-        [ADHelper clearCachesOfRunningApplicationsWithCompletion:^(NSInteger count, NSString *formattedSize) {
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清理完成"
-                                                                           message:[NSString stringWithFormat:@"已清理 %ld 个运行中的 App，释放约 %@ 缓存。", (long)count, formattedSize ?: @"0 KB"]
-                                                                    preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-            UIViewController *root = nil;
-            UIApplication *app = [UIApplication sharedApplication];
-            if (@available(iOS 13.0, *)) {
-                for (UIScene *scene in app.connectedScenes) {
-                    if (![scene isKindOfClass:[UIWindowScene class]]) continue;
-                    if (scene.activationState != UISceneActivationStateForegroundActive) continue;
-                    for (UIWindow *w in ((UIWindowScene *)scene).windows) {
-                        if (w.isKeyWindow) { root = w.rootViewController; break; }
-                    }
-                    if (root) break;
+        ADProgressHUD *hud = [[ADProgressHUD alloc] initWithTitle:@"正在清理缓存"];
+        UIViewController *root = nil;
+        UIApplication *app = [UIApplication sharedApplication];
+        if (@available(iOS 13.0, *)) {
+            for (UIScene *scene in app.connectedScenes) {
+                if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+                if (scene.activationState != UISceneActivationStateForegroundActive) continue;
+                for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+                    if (w.isKeyWindow) { root = w.rootViewController; break; }
                 }
+                if (root) break;
             }
-            if (!root) root = app.keyWindow.rootViewController;
-            while (root.presentedViewController) root = root.presentedViewController;
-            [root presentViewController:alert animated:YES completion:nil];
+        }
+        if (!root) root = app.keyWindow.rootViewController;
+        while (root.presentedViewController) root = root.presentedViewController;
+        [root presentViewController:hud animated:YES completion:^{
+            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total) {
+                [hud updateProgress:(total > 0 ? (CGFloat)done / (CGFloat)total : 1.0)];
+            } completion:^(NSInteger count) {
+                [hud updateProgress:1.0];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    [hud dismissViewControllerAnimated:YES completion:nil];
+                });
+            }];
         }];
     } else {
         %orig;
@@ -131,7 +143,10 @@
 - (BOOL)sbh_isSystemShortcut {
     if ([self respondsToSelector:@selector(type)]
         && [self.type respondsToSelector:@selector(isEqualToString:)]
-        && [self.type isEqualToString:kSBApplicationShortcutItemType]) {
+        && ([self.type isEqualToString:kSBApplicationShortcutItemType]
+            || [self.type isEqualToString:kSBApplicationShortcutClearCachesType]
+            || [self.type isEqualToString:kSBApplicationShortcutBlacklistAddType]
+            || [self.type isEqualToString:kSBApplicationShortcutBlacklistRemoveType])) {
         return YES;
     }
     return %orig;
@@ -141,7 +156,10 @@
 - (NSUInteger)sbh_shortcutSection {
     if ([self respondsToSelector:@selector(type)]
         && [self.type respondsToSelector:@selector(isEqualToString:)]
-        && [self.type isEqualToString:kSBApplicationShortcutItemType]) {
+        && ([self.type isEqualToString:kSBApplicationShortcutItemType]
+            || [self.type isEqualToString:kSBApplicationShortcutClearCachesType]
+            || [self.type isEqualToString:kSBApplicationShortcutBlacklistAddType]
+            || [self.type isEqualToString:kSBApplicationShortcutBlacklistRemoveType])) {
         return 2;
     }
     return %orig;

@@ -16,8 +16,8 @@
 #define kCustomAppNames                                     @"CustomAppNames"
 
 // Notification
-#define kAppDataSwipeUpPreferencesChangedNotification       @"com.duck.apppro.swipeup-preferences-changed"
-#define kAppDataAppearancePreferencesChangedNotification    @"com.duck.apppro.appearance-preferences-changed"
+#define kAppDataSwipeUpPreferencesChangedNotification       @"com.milkway.apppro.swipeup-preferences-changed"
+#define kAppDataAppearancePreferencesChangedNotification    @"com.milkway.apppro.appearance-preferences-changed"
 
 @interface ADSettings : NSObject
 

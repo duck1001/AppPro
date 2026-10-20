@@ -21,7 +21,7 @@
 
 - (void)initialize {
     // Load tweak preferences
-    self.userDefaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.duck.apppro"];
+    self.userDefaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
     [self.userDefaults registerDefaults:self.class.defaultsDictionary];
     [self.userDefaults addObserver:self forKeyPath:kSwipeUpEnabled options:NSKeyValueObservingOptionNew context:NULL];
     [self.userDefaults addObserver:self forKeyPath:kAppearance options:NSKeyValueObservingOptionNew context:NULL];
