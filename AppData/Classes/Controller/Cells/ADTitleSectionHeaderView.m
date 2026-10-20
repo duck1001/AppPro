@@ -15,6 +15,7 @@
 @property (nonatomic, strong) UIView *backContainer;
 @property (nonatomic, strong) UIImageView *backImageView;
 
+@property (nonatomic, strong) NSLayoutConstraint *titleLabelLeadingConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *titleLabelHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *titleLabelTopConstraint;
 @end
@@ -75,8 +76,9 @@
     self.titleLabelTopConstraint.active = YES;
     self.titleLabelHeightConstraint = [self.titleLabel.heightAnchor constraintEqualToConstant:18];
     self.titleLabelHeightConstraint.active = YES;
-    [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:44].active = YES;
-    [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-44].active = YES;
+    self.titleLabelLeadingConstraint = [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16];
+    self.titleLabelLeadingConstraint.active = YES;
+    [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16].active = YES;
 
     [self configureHeaderWithTitle:nil];
 }
@@ -114,10 +116,12 @@
     self.titleLabel.textAlignment = NSTextAlignmentNatural;
     self.titleLabelTopConstraint.constant = 1.33;
     self.titleLabelHeightConstraint.constant = 18;
+    self.titleLabelLeadingConstraint.constant = 16;
 }
 
 - (void)configureBackHeaderWithTitle:(NSString *)title {
     self.backContainer.hidden = NO;
+    self.titleLabelLeadingConstraint.constant = 44;
     self.titleLabel.text = title;
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabelTopConstraint.constant = 0;

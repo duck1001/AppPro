@@ -267,6 +267,35 @@ extern char **environ;
     return nil;
 }
 
++ (NSDictionary *)infoPlistForIPAAtPath:(NSString *)path {
+    NSString *unzip = [self unzipPath];
+    if (!unzip || !path.length) return nil;
+
+    NSString *workDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProMeta"];
+    NSFileManager *manager = [NSFileManager defaultManager];
+    [manager removeItemAtPath:workDir error:nil];
+    [manager createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
+
+    pid_t pid = 0;
+    const char *argv[] = {unzip.UTF8String, "-q", "-o", path.UTF8String, "Payload/*.app/Info.plist", "-d", workDir.UTF8String, NULL};
+    if (posix_spawn(&pid, unzip.UTF8String, NULL, NULL, (char *const *)argv, environ) != 0) return nil;
+    int waitStatus = 0;
+    waitpid(pid, &waitStatus, 0);
+
+    NSString *payload = [workDir stringByAppendingPathComponent:@"Payload"];
+    for (NSString *item in [manager contentsOfDirectoryAtPath:payload error:nil]) {
+        if (![[item pathExtension].lowercaseString isEqualToString:@"app"]) continue;
+        NSString *plistPath = [[payload stringByAppendingPathComponent:item] stringByAppendingPathComponent:@"Info.plist"];
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:plistPath];
+        if ([info isKindOfClass:[NSDictionary class]]) {
+            [manager removeItemAtPath:workDir error:nil];
+            return info;
+        }
+    }
+    [manager removeItemAtPath:workDir error:nil];
+    return nil;
+}
+
 + (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL, NSString *))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         void (^finish)(BOOL, NSString *) = ^(BOOL ok, NSString *message) {

@@ -16,6 +16,8 @@
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, assign) BOOL didShowFallbackNotice;
 @property (nonatomic, strong) NSArray<NSString *> *localIPAs;
+/// 版本号 -> 本地 IPA 路径（bundleID 与本 App 一致才收录）
+@property (nonatomic, strong) NSDictionary<NSString *, NSString *> *IPAForVersion;
 @end
 
 @implementation ADDowngradeViewController
@@ -43,7 +45,29 @@
 }
 
 - (void)reloadLocalIPAs {
-    self.localIPAs = [[self class] localIPAPaths];
+    NSArray<NSString *> *paths = [[self class] localIPAPaths];
+    self.localIPAs = paths;
+
+    NSString *targetBundle = self.appData.bundleIdentifier ?: @"";
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSMutableDictionary *map = [NSMutableDictionary dictionary];
+        for (NSString *path in paths) {
+            NSDictionary *info = [ADHelper infoPlistForIPAAtPath:path];
+            NSString *bundle = info[@"CFBundleIdentifier"];
+            NSString *version = info[@"CFBundleShortVersionString"] ?: info[@"CFBundleVersion"];
+            if ([bundle isKindOfClass:[NSString class]] && [bundle isEqualToString:targetBundle]
+                && [version isKindOfClass:[NSString class]]) {
+                map[version] = path;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.IPAForVersion = map;
+            [self.tableView reloadData];
+        });
+    });
 }
 
 - (void)installLocalIPAAtIndex:(NSInteger)index {
@@ -227,6 +251,7 @@
     cell.textLabel.text = [NSString stringWithFormat:@"版本 %@%@", v.version, isCurrent ? @"（当前）" : @""];
     cell.textLabel.textColor = isCurrent ? [UIColor systemGreenColor] : [UIColor labelColor];
     NSMutableArray *meta = [NSMutableArray array];
+    if (self.IPAForVersion[v.version]) [meta addObject:@"可安装"];
     if (v.externalID.length) [meta addObject:v.externalID];
     if (v.date.length) [meta addObject:v.date];
     cell.detailTextLabel.text = [meta componentsJoinedByString:@" · "];
@@ -244,6 +269,20 @@
     if (self.loading || self.errorMessage.length || indexPath.row >= (NSInteger)self.versions.count) return;
 
     ADStoreVersion *v = self.versions[indexPath.row];
+
+    // 本地有对应版本的 IPA：点一下直接覆盖安装
+    NSString *ipaPath = self.IPAForVersion[v.version];
+    if (ipaPath.length) {
+        [ADHelper installIPAAtPath:ipaPath completion:^(BOOL success, NSString *errorMessage) {
+            if (success) {
+                [self presentSimpleAlert:@"已开始安装" message:[NSString stringWithFormat:@"正在覆盖安装 %@，数据保留。", v.version]];
+                return;
+            }
+            [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"系统拒绝安装"];
+        }];
+        return;
+    }
+
     NSString *message = [NSString stringWithFormat:@"%@ · %@", v.date.length ? v.date : @"未知日期", v.externalID.length ? v.externalID : @"无 ID"];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"版本信息" message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"复制版本 ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {

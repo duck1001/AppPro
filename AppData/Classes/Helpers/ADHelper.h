@@ -26,6 +26,9 @@
 + (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger count, NSString *formattedSize))completion;
 
 /// 解包 .ipa 并原地覆盖安装（同一 bundle id，保留数据容器）
+/// 读取 .ipa 里 Payload/*.app/Info.plist（只解出这一个文件，很快）
++ (NSDictionary *)infoPlistForIPAAtPath:(NSString *)path;
+
 + (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL success, NSString *errorMessage))completion;
 
 + (NSString *)formattedBytes:(unsigned long long)bytes;
