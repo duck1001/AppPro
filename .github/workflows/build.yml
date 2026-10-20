@@ -28,15 +28,19 @@ jobs:
           path: ~/theos
           key: theos-${{ runner.os }}-${{ matrix.scheme }}-v3
 
-      - name: Install theos
-        if: steps.theos-cache.outputs.cache-hit != 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Install build deps
         run: |
           brew install ldid xz
           sudo mkdir -p /usr/local/bin
           curl -L https://github.com/theos/dm.pl/raw/master/dm.pl -o /usr/local/bin/dm.pl
           sudo chmod +x /usr/local/bin/dm.pl
+          which ldid
+
+      - name: Install theos
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           if [ "${{ matrix.scheme }}" = "roothide" ]; then
             # roothide 官方 theos（vendor 子模块含 roothide headers/lib/mod）
             git clone --recursive --depth 1 https://github.com/roothide/theos.git $HOME/theos
