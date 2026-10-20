@@ -20,7 +20,7 @@ AppProPrefs_FILES = AppProPrefs/ADPreferencesController.m AppProPrefs/Classes/AD
 AppProPrefs_FRAMEWORKS = UIKit Foundation
 AppProPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -IAppData -IAppData/Classes/Helpers -IAppData/Classes/Model -IAppProPrefs -IAppProPrefs/Classes -IAppProPrefs/Classes/Cells -IAppProPrefs/Classes/Controllers
 AppProPrefs_INSTALL_PATH = /Library/PreferenceBundles
-AppProPrefs_PRIVATE_FRAMEWORKS = Preferences
+AppProPrefs_LDFLAGS = -undefined dynamic_lookup
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/bundle.mk
