@@ -255,7 +255,7 @@
     SBSApplicationShortcutItem *appItem = [self applicationShortcutItem];
     if (appItem) [items addObject:appItem];
 
-    [items addObject:[self shortcutItemWithTitle:@"清理所有缓存"
+    [items addObject:[self shortcutItemWithTitle:@"清理 app 缓存"
                                             type:kSBApplicationShortcutClearCachesType
                                           symbol:@"sparkles"]];
 

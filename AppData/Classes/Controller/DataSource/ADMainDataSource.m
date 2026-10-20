@@ -235,7 +235,7 @@
                 }];
 
                 // 清理全部运行中 App 缓存
-                [actionsBar addItemWithTitle:@"清理所有缓存"
+                [actionsBar addItemWithTitle:@"清理 app 缓存"
                                       detail:nil
                                        image:[ADHelper actionImage:@"sparkles" fallback:@"ClearCache"]
                                      handler:^{
@@ -385,7 +385,7 @@
 
             // 1) 清理全部缓存
             UIImage *sparkIcon = [ADHelper sfSymbol:@"sparkles" pointSize:20];
-            UIAction *cleanAction = [UIAction actionWithTitle:@"清理所有缓存"
+            UIAction *cleanAction = [UIAction actionWithTitle:@"清理 app 缓存"
                                                         image:sparkIcon
                                                    identifier:nil
                                                       handler:^(__kindof UIAction * _Nonnull a) {
