@@ -17,6 +17,7 @@
 + (instancetype)sharedInstance;
 
 + (UIImage *)imageNamed:(NSString *)imageName;
++ (UIImage *)bundleImageNamed:(NSString *)imageName;
 + (UIImage *)sfSymbol:(NSString *)symbolName pointSize:(CGFloat)pointSize;
 + (UIImage *)actionImage:(NSString *)symbolName fallback:(NSString *)fallbackName;
 
