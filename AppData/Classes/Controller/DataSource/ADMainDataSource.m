@@ -11,6 +11,7 @@
 #import "ADActionsBarView.h"
 #import "ADTitleSectionHeaderView.h"
 #import "ADStoreClient.h"
+#import "ADDowngradeViewController.h"
 
 @implementation ADMainDataSource
 
@@ -480,69 +481,15 @@
 #pragma mark - 降级
 
 - (void)presentDowngradeList {
-    ADStoreClient *client = [ADStoreClient sharedInstance];
-    NSString *sourceName = [client sourceDisplayName];
-    NSString *bundleID = self.appData.bundleIdentifier ?: @"";
-    NSString *itemID = [self.appData storeItemID] ?: @"0";
-
-    UIAlertController *loading = [UIAlertController alertControllerWithTitle:@"正在查询版本"
-                                                                    message:[NSString stringWithFormat:@"数据源：%@", sourceName]
-                                                             preferredStyle:UIAlertControllerStyleAlert];
-    [self.dataViewController presentViewController:loading animated:YES completion:nil];
-
-    [client fetchVersionsForBundleID:bundleID itemID:itemID completion:^(NSArray<ADStoreVersion *> *versions, NSString *errorMessage) {
-        [loading dismissViewControllerAnimated:YES completion:^{
-            if (errorMessage.length > 0) {
-                [self showConfirmationAlertWithTitle:@"查询失败"
-                                             message:errorMessage
-                                        confirmTitle:@"好"
-                                       confirmStyle:UIAlertActionStyleCancel
-                                     confirmHandler:nil];
-                return;
-            }
-            [self presentVersionPicker:versions sourceName:sourceName];
-        }];
-    }];
-}
-
-- (void)presentVersionPicker:(NSArray<ADStoreVersion *> *)versions sourceName:(NSString *)sourceName {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"%@ · 共 %lu 个版本", sourceName, (unsigned long)versions.count]
-                                                                   message:@"选择要降级到的版本"
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-
-    NSInteger limit = MIN((NSInteger)versions.count, 40);
-    for (NSInteger i = 0; i < limit; i++) {
-        ADStoreVersion *v = versions[i];
-        NSString *title = v.date.length ? [NSString stringWithFormat:@"%@  (%@)", v.version, v.date] : v.version;
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-            [self presentVersionDetail:v];
-        }]];
+    ADDowngradeViewController *controller = [[ADDowngradeViewController alloc] initWithAppData:self.appData];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    if (@available(iOS 15.0, *)) {
+        UISheetPresentationController *sheet = nav.sheetPresentationController;
+        sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent, UISheetPresentationControllerDetent.largeDetent];
+        sheet.prefersGrabberVisible = YES;
     }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-
-    // iPad 适配
-    sheet.popoverPresentationController.sourceView = self.dataViewController.view;
-    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.dataViewController.view.bounds),
-                                                               CGRectGetMidY(self.dataViewController.view.bounds), 1, 1);
-    [self.dataViewController presentViewController:sheet animated:YES completion:nil];
-}
-
-- (void)presentVersionDetail:(ADStoreVersion *)version {
-    NSString *message = [NSString stringWithFormat:@"版本：%@\n日期：%@\n外部版本 ID：%@", version.version, version.date ?: @"未知", version.externalID.length ? version.externalID : @"无"];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"版本信息" message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"复制版本号" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [[UIPasteboard generalPasteboard] setString:version.version ?: @""];
-    }]];
-    if (version.externalID.length) {
-        [alert addAction:[UIAlertAction actionWithTitle:@"复制外部版本 ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-            [[UIPasteboard generalPasteboard] setString:version.externalID];
-        }]];
-    }
-    [alert addAction:[UIAlertAction actionWithTitle:@"打开 App Store" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [self.appData openInAppStore];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
-    [self.dataViewController presentViewController:alert animated:YES completion:nil];
+    [self.dataViewController presentViewController:nav animated:YES completion:nil];
 }
 
 #pragma mark - 彻底删除
