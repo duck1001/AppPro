@@ -195,10 +195,9 @@
         if ([path hasPrefix:prefix]) return ADAppInstallTypeSystem;
     }
 
-    // _MASReceipt 是 App Store 收据
+    // 只有带 App Store 收据的才算商店应用；其余一律按巨魔/侧载处理
     NSString *receipt = [path stringByAppendingPathComponent:@"_MASReceipt/receipt"];
     if ([[NSFileManager defaultManager] fileExistsAtPath:receipt]) return ADAppInstallTypeAppStore;
-    if (self.appStoreVendable) return ADAppInstallTypeAppStore;
 
     // 其余用户应用视为巨魔/侧载
     return ADAppInstallTypeTrollStore;

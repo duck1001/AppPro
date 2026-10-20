@@ -2,6 +2,8 @@
 //  ADDowngradeViewController.m
 //  App Pro
 //
+//  版本历史 / 降级面板
+//
 
 #import "ADDowngradeViewController.h"
 #import "ADStoreClient.h"
@@ -14,7 +16,6 @@
 @property (nonatomic, strong) NSString *errorMessage;
 @property (nonatomic, strong) NSString *noteMessage;
 @property (nonatomic, assign) BOOL loading;
-@property (nonatomic, assign) BOOL didShowFallbackNotice;
 @property (nonatomic, strong) NSArray<NSString *> *localIPAs;
 /// 版本号 -> 本地 IPA 路径（bundleID 与本 App 一致才收录）
 @property (nonatomic, strong) NSDictionary<NSString *, NSString *> *IPAForVersion;
@@ -29,6 +30,8 @@
     }
     return self;
 }
+
+#pragma mark - 本地 IPA
 
 + (NSArray<NSString *> *)localIPAPaths {
     NSMutableArray *result = [NSMutableArray array];
@@ -74,13 +77,11 @@
     if (index < 0 || index >= (NSInteger)self.localIPAs.count) return;
     NSString *path = self.localIPAs[index];
 
-    // 1) 直接覆盖安装：解包后交给 installd，同 bundle id 原地替换，数据容器不动
     [ADHelper installIPAAtPath:path completion:^(BOOL success, NSString *errorMessage) {
         if (success) {
-            [self presentSimpleAlert:@"已开始安装" message:@"系统正在覆盖安装，完成后面板会自动刷新版本。"];
+            [self presentSimpleAlert:@"已开始安装" message:@"系统正在覆盖安装，数据保留。"];
             return;
         }
-        // 2) installd 拒绝时退回 TrollStore
         NSString *fileURLString = [NSURL fileURLWithPath:path].absoluteString;
         NSString *encoded = [fileURLString stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
         NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"apple-magnifier://install?url=%@", encoded ?: fileURLString]];
@@ -92,11 +93,42 @@
     }];
 }
 
+#pragma mark - 提示
+
 - (void)presentSimpleAlert:(NSString *)title message:(NSString *)message {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
 }
+
+- (void)promptIPAURLForVersion:(ADStoreVersion *)version {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"安装 %@", version.version]
+                                                                   message:@"粘贴该版本的 .ipa 直链，下载后原地覆盖安装，数据保留。"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull field) {
+        field.placeholder = @"https://…/xxx.ipa";
+        NSString *paste = [UIPasteboard generalPasteboard].string;
+        if ([paste hasPrefix:@"http"]) field.text = paste;
+        field.keyboardType = UIKeyboardTypeURL;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"下载并安装" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        NSString *text = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        NSURL *url = [NSURL URLWithString:text];
+        if (!url.scheme.length) {
+            [self presentSimpleAlert:@"链接无效" message:@"需要一个 http/https 的 .ipa 直链"];
+            return;
+        }
+        [ADHelper downloadAndInstallIPAFromURL:url progress:nil completion:^(BOOL success, NSString *errorMessage) {
+            if (!success) {
+                [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"系统拒绝安装"];
+            }
+        }];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+#pragma mark - 账号提示
 
 - (void)updateAccountBanner {
     NSString *purchase = [self.appData purchaseAccount];
@@ -130,6 +162,8 @@
     if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 }
 
+#pragma mark - 生命周期
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.rowHeight = 54;
@@ -152,6 +186,8 @@
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
+#pragma mark - 拉取版本
+
 - (void)reload {
     [self reloadLocalIPAs];
     self.loading = YES;
@@ -167,18 +203,13 @@
         if (!self) return;
         self.loading = NO;
         self.versions = versions;
-        if (versions.count > 0) {
-            self.noteMessage = nil;
-            self.errorMessage = nil;
-        } else {
-            self.errorMessage = errorMessage;
-        }
+        self.errorMessage = versions.count ? nil : errorMessage;
         [self.refreshControl endRefreshing];
         [self.tableView reloadData];
     }];
 }
 
-#pragma mark - Table
+#pragma mark - 表格
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return self.localIPAs.count ? 2 : 1;
@@ -201,14 +232,10 @@
     if (section == 1) return @"把旧版 .ipa 放进「文件 › 我的 iPhone › Documents」即可在这里直接装。";
     NSString *configured = [[ADStoreClient sharedInstance] sourceDisplayName];
     NSString *used = [[ADStoreClient sharedInstance] lastUsedSourceName];
-    NSMutableArray *lines = [NSMutableArray array];
-    if (self.noteMessage.length) [lines addObject:self.noteMessage];
     if (![used isEqualToString:configured]) {
-        [lines addObject:[NSString stringWithFormat:@"接口：%@（%@ 无数据，已回退）", configured, used]];
-    } else {
-        [lines addObject:[NSString stringWithFormat:@"接口：%@", configured]];
+        return [NSString stringWithFormat:@"接口：%@（%@ 无数据，已回退）", configured, used];
     }
-    return [lines componentsJoinedByString:@"\n"];
+    return [NSString stringWithFormat:@"接口：%@", configured];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
@@ -223,7 +250,7 @@
     if (indexPath.section == 1) {
         NSString *path = self.localIPAs[indexPath.row];
         cell.textLabel.text = [path lastPathComponent];
-        cell.detailTextLabel.text = @"点按用 TrollStore 安装";
+        cell.detailTextLabel.text = @"点按覆盖安装";
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
         return cell;
@@ -269,46 +296,14 @@
     if (self.loading || self.errorMessage.length || indexPath.row >= (NSInteger)self.versions.count) return;
 
     ADStoreVersion *v = self.versions[indexPath.row];
-
-    // 本地有对应版本的 IPA：点一下直接覆盖安装
     NSString *ipaPath = self.IPAForVersion[v.version];
     if (ipaPath.length) {
         [ADHelper installIPAAtPath:ipaPath completion:^(BOOL success, NSString *errorMessage) {
-            if (success) {
-                [self presentSimpleAlert:@"已开始安装" message:[NSString stringWithFormat:@"正在覆盖安装 %@，数据保留。", v.version]];
-                return;
-            }
-            [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"系统拒绝安装"];
+            if (!success) [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"系统拒绝安装"];
         }];
         return;
     }
-
-    // 3) 交给 App Store 客户端：带 externalVersionId 的购买请求
-    [self requestStoreVersion:v];
+    [self promptIPAURLForVersion:v];
 }
 
-- (void)requestStoreVersion:(ADStoreVersion *)version {
-    NSString *itemID = [self.appData storeItemID];
-    if (!itemID.length || [itemID isEqualToString:@"0"]) {
-        [self presentSimpleAlert:@"无法降级" message:@"取不到 App Store ID"];
-        return;
-    }
-
-    NSString *externalID = version.externalID.length ? version.externalID : @"";
-    NSArray<NSString *> *candidates = @[
-        [NSString stringWithFormat:@"itms-apps://buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/buyProduct?id=%@&mt=8&externalVersionId=%@", itemID, externalID],
-        [NSString stringWithFormat:@"itms-services://?action=purchaseIntent&bundleId=%@&appAdamId=%@&externalVersionId=%@", self.appData.bundleIdentifier, itemID, externalID],
-        [NSString stringWithFormat:@"itms-apps://apps.apple.com/app/id%@", itemID]
-    ];
-
-    for (NSString *string in candidates) {
-        NSURL *url = [NSURL URLWithString:string];
-        if (!url) continue;
-        if ([[UIApplication sharedApplication] canOpenURL:url]) {
-            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-            return;
-        }
-    }
-    [self presentSimpleAlert:@"无法降级" message:@"系统不接受 App Store 请求"];
-}
 @end

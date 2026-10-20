@@ -105,19 +105,10 @@
 
                 __weak ADActionsBarView *weakActionsBar = actionsBar;
 
-                BOOL newIcons = ([ADSettings iconTheme] == 1);
-                UIImage *(^barIcon)(NSString *, NSString *) = ^UIImage *(NSString *symbol, NSString *file) {
-                    if (newIcons) {
-                        UIImage *image = [ADHelper bundleImageNamed:file];
-                        if (image) return image;
-                    }
-                    return [ADHelper actionImage:symbol fallback:file];
-                };
-                
                 // Clear Badge
                 [actionsBar addItemWithTitle:@"角标"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData appBadgeCount]]
-                                       image:barIcon(@"app.badge.fill", @"CustomizeBadge")
+                                       image:[ADHelper actionImage:@"app.badge.fill" fallback:@"ClearBadge"]
                                      handler:^{
                     UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"角标"
                                                                                              message:[NSString stringWithFormat:@"更新或清除应用角标数字"]
@@ -162,7 +153,7 @@
                 // Clear Caches
                 [actionsBar addItemWithTitle:@"清除缓存"
                                 detail:@"载入中..."
-                                 image:barIcon(@"trash.slash", @"ClearCache")
+                                 image:[ADHelper actionImage:@"trash.slash" fallback:@"ClearCache"]
                                      handler:^{
                     NSInteger itemIndex = 1;
                     [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
@@ -184,7 +175,7 @@
                 // Clear App Data
                 [actionsBar addItemWithTitle:@"清除数据"
                                       detail:@"载入中..."
-                                       image:barIcon(@"clear.fill", @"ClearData")
+                                       image:[ADHelper actionImage:@"clear.fill" fallback:@"ClearData"]
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"清除应用数据" message:@"删除 Library / Documents，不影响 App Groups。" confirmTitle:@"清除" confirmHandler:^{
@@ -210,7 +201,7 @@
                 // Reset Permissions
                 [actionsBar addItemWithTitle:@"重置权限"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count]
-                                       image:barIcon(@"hand.raised.slash", @"ResetPermissions")
+                                       image:[ADHelper actionImage:@"hand.raised.slash" fallback:@"ResetPermissions"]
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"重置权限" message:[self permissionsSummary] confirmTitle:@"重置" confirmHandler:^{
@@ -228,12 +219,12 @@
                 // 降级
                 [actionsBar addItemWithTitle:@"降级"
                                       detail:self.appData.version
-                                       image:barIcon(@"arrow.down.circle", @"DowngradeApp")
+                                       image:[ADHelper actionImage:@"arrow.down.circle" fallback:@"OffloadApp"]
                                      handler:^{
                     [self presentDowngradeList];
                 }];
 
-                if (self.appData.installType == ADAppInstallTypeTrollStore) {
+                if (self.appData.installType != ADAppInstallTypeAppStore) {
                     [actionsBar setItemEnabled:NO atIndex:4];
                     [actionsBar setDetail:@"不可用" forItemAtIndex:4];
                 }
@@ -243,7 +234,7 @@
                 BOOL removable = self.appData.isRemovable;
                 [actionsBar addItemWithTitle:@"卸载"
                                       detail:(removable ? (keepData ? @"保留数据" : @"含数据") : @"系统应用")
-                                       image:barIcon(@"trash.fill", @"DisableUninstall")
+                                       image:[ADHelper actionImage:@"trash.fill" fallback:@"OffloadApp"]
                                      handler:^{
                     BOOL keep = [ADSettings uninstallKeepData];
                     [self confirmUninstallKeepingData:keep];
@@ -395,7 +386,7 @@
 
             // 1) 版本管理
             UIImage *downgradeIcon = [ADHelper sfSymbol:@"arrow.down.circle" pointSize:20];
-            if (self.appData.installType != ADAppInstallTypeTrollStore) {
+            if (self.appData.installType == ADAppInstallTypeAppStore) {
                 UIAction *versionAction = [UIAction actionWithTitle:@"降级"
                                                               image:downgradeIcon
                                                          identifier:nil
@@ -536,6 +527,15 @@
 #pragma mark - 降级
 
 - (void)presentDowngradeList {
+    if (self.appData.installType != ADAppInstallTypeAppStore) {
+        [self showConfirmationAlertWithTitle:@"不支持降级"
+                                     message:(self.appData.installType == ADAppInstallTypeSystem ? @"系统应用不提供降级。" : @"仅支持 App Store 安装的应用。")
+                                confirmTitle:@"好"
+                               confirmStyle:UIAlertActionStyleCancel
+                             confirmHandler:nil];
+        return;
+    }
+
     ADDowngradeViewController *controller = [[ADDowngradeViewController alloc] initWithAppData:self.appData];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
     nav.modalPresentationStyle = UIModalPresentationPageSheet;
