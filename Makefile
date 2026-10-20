@@ -16,9 +16,9 @@ AppPro_PRIVATE_FRAMEWORKS =
 AppPro_LDFLAGS = -undefined dynamic_lookup
 
 BUNDLE_NAME = AppProPrefs
-AppProPrefs_FILES = AppProPrefs/ADPreferencesController.m AppData/Classes/Helpers/ADSettings.m AppProPrefs/Classes/ADPrefsHelper.m AppProPrefs/Classes/Cells/ADHeaderTableViewCell.m AppProPrefs/Classes/Cells/ADSwitchTableViewCell.m AppProPrefs/Classes/Controllers/ADSelectListTableViewController.m
+AppProPrefs_FILES = AppProPrefs/ADPreferencesController.m AppData/Classes/Helpers/ADSettings.m AppData/Classes/Tools/ADStoreClient.m AppProPrefs/Classes/ADPrefsHelper.m AppProPrefs/Classes/Cells/ADHeaderTableViewCell.m AppProPrefs/Classes/Cells/ADSwitchTableViewCell.m AppProPrefs/Classes/Controllers/ADSelectListTableViewController.m
 AppProPrefs_FRAMEWORKS = UIKit Foundation
-AppProPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -IAppData -IAppData/Classes/Helpers -IAppData/Classes/Model -IAppProPrefs -IAppProPrefs/Classes -IAppProPrefs/Classes/Cells -IAppProPrefs/Classes/Controllers
+AppProPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -IAppData -IAppData/Classes/Helpers -IAppData/Classes/Model -IAppData/Classes/Tools -IAppProPrefs -IAppProPrefs/Classes -IAppProPrefs/Classes/Cells -IAppProPrefs/Classes/Controllers
 AppProPrefs_INSTALL_PATH = /Library/PreferenceBundles
 AppProPrefs_RESOURCE_FILES = AppProPrefs/Info.plist AppProPrefs/icon.png AppProPrefs/icon@2x.png AppProPrefs/icon@3x.png
 AppProPrefs_LDFLAGS = -undefined dynamic_lookup

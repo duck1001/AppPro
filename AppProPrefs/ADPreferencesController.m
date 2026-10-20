@@ -11,6 +11,7 @@
 #import "ADSwitchTableViewCell.h"
 #import "ADHeaderTableViewCell.h"
 #import "ADSelectListTableViewController.h"
+#import "ADStoreClient.h"
 
 @interface ADPreferencesInfoViewController : UITableViewController
 @end
@@ -64,16 +65,17 @@
 #pragma mark - UITableViewDataSource
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 5;
+    return 6;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
-        case 0: return 1;
-        case 1: return 2;
-        case 2: return 1;
-        case 3: return 1;
-        case 4: return 2;
+        case 0: return 1;   // 头部
+        case 1: return 2;   // 激活方式
+        case 2: return 2;   // 行为：接口 / 卸载方式
+        case 3: return 1;   // 外观
+        case 4: return 1;   // 使用说明
+        case 5: return 2;   // 关于
         default: return 0;
     }
 }
@@ -91,10 +93,28 @@
             return cell;
         } else if (indexPath.row == 1) {
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"重按菜单" switchKey:kForceTouchMenuEnabled symbolName:@"hand.tap.fill"];
+            [cell configureWithTitle:@"长按 app 图标" switchKey:kForceTouchMenuEnabled symbolName:@"hand.tap.fill"];
             return cell;
         }
     } else if (indexPath.section == 2) {
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"BehaviorCellIdentifier"];
+        if (!cell) {
+            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"BehaviorCellIdentifier"];
+            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        }
+        if (indexPath.row == 0) {
+            cell.textLabel.text = @"降级接口";
+            [self applySymbol:@"network" toCell:cell];
+            NSInteger idx = [[NSUserDefaults standardUserDefaults] integerForKey:@"ADStoreSource"];
+            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][idx == 0 ? 0 : 1];
+        } else {
+            cell.textLabel.text = @"卸载方式";
+            [self applySymbol:@"trash.circle.fill" toCell:cell];
+            BOOL keep = [[NSUserDefaults standardUserDefaults] boolForKey:@"ADUninstallKeepData"];
+            cell.detailTextLabel.text = keep ? @"保留数据" : @"彻底删除";
+        }
+        return cell;
+    } else if (indexPath.section == 3) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AppearanceCellIdentifier"];
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"AppearanceCellIdentifier"];
@@ -104,7 +124,7 @@
         }
         cell.detailTextLabel.text = [ADSettings titleForAppearanceStyle:[ADSettings integerForKey:kAppearance]];
         return cell;
-    } else if (indexPath.section == 3) {
+    } else if (indexPath.section == 4) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"InfoCellIdentifier"];
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"InfoCellIdentifier"];
@@ -113,7 +133,7 @@
             [self applySymbol:@"info.circle.fill" toCell:cell];
         }
         return cell;
-    } else if (indexPath.section == 4) {
+    } else if (indexPath.section == 5) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AboutCellIdentifier"];
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"AboutCellIdentifier"];
@@ -136,15 +156,15 @@
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     switch (section) {
         case 1: return @"激活方式";
-        case 2: return nil;
-        case 4: return @"关于";
+        case 2: return @"接口与卸载";
+        case 5: return @"关于";
         default: return nil;
     }
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     switch (section) {
-        case 1: return @"可通过在应用图标上向上轻扫，或通过重按菜单中的按钮打开面板";
+        case 1: return @"上滑手势：在图标上向上轻扫打开面板；长按 app 图标：在系统菜单里显示「App Pro」入口";
         default: return nil;
     }
 }
@@ -162,6 +182,38 @@
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 2) {
         UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+        if (indexPath.row == 0) {
+            NSInteger current = [[NSUserDefaults standardUserDefaults] integerForKey:@"ADStoreSource"];
+            ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
+                                                                                                               title:@"降级接口"
+                                                                                                               items:@[@"bilin", @"iosdump"]
+                                                                                                              values:@[@"0", @"1"]
+                                                                                                        currentValue:[NSString stringWithFormat:@"%ld", (long)current]
+                                                                                                     popViewOnSelect:YES
+                                                                                                         changeBlock:^(NSString *value) {
+                [[ADStoreClient sharedInstance] selectSourceAtIndex:[value integerValue]];
+                cell.detailTextLabel.text = ([value integerValue] == 0) ? @"bilin" : @"iosdump";
+            }];
+            [self.navigationController pushViewController:listController animated:YES];
+        } else {
+            BOOL keep = [[NSUserDefaults standardUserDefaults] boolForKey:@"ADUninstallKeepData"];
+            ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
+                                                                                                               title:@"卸载方式"
+                                                                                                               items:@[@"彻底删除（含数据）", @"保留数据"]
+                                                                                                              values:@[@"0", @"1"]
+                                                                                                        currentValue:(keep ? @"1" : @"0")
+                                                                                                     popViewOnSelect:YES
+                                                                                                         changeBlock:^(NSString *value) {
+                [[NSUserDefaults standardUserDefaults] setBool:[value boolValue] forKey:@"ADUninstallKeepData"];
+                [[NSUserDefaults standardUserDefaults] synchronize];
+                cell.detailTextLabel.text = [value boolValue] ? @"保留数据" : @"彻底删除";
+            }];
+            [self.navigationController pushViewController:listController animated:YES];
+        }
+        return;
+    }
+    if (indexPath.section == 3) {
+        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
         ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
                                                                                                            title:@"外观"
                                                                                                            items:[ADSettings appearanceTitles]
@@ -173,9 +225,9 @@
             cell.detailTextLabel.text = [ADSettings titleForAppearanceStyle:[value integerValue]];
         }];
         [self.navigationController pushViewController:listController animated:YES];
-    } else if (indexPath.section == 3) {
-        [self.navigationController pushViewController:[ADPreferencesInfoViewController new] animated:YES];
     } else if (indexPath.section == 4) {
+        [self.navigationController pushViewController:[ADPreferencesInfoViewController new] animated:YES];
+    } else if (indexPath.section == 5) {
         // 作者 / 版本，仅展示
     }
 }
@@ -196,7 +248,16 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return @"- 轻点标识符即可复制\n- 轻点名称即可修改应用图标显示名\n- 打开目录需要安装 Filza\n- 清除缓存会删除应用的 \"Caches\" 与 \"Tmp\" 文件夹\n- 清除数据会删除 Library/Documents/Tmp 文件夹并重置权限";
+    return @"上滑手势：在应用图标上向上轻扫，打开 App Pro 面板。\n\
+长按图标：在系统长按菜单中显示 App Pro 入口。\n\
+轻点标识符可复制 Bundle ID，轻点名称可修改显示名。\n\
+角标：自定义或清除应用角标数字。\n\
+清除缓存：删除应用 Caches 与 tmp 目录，不动文稿。\n\
+清除数据：删除 Library / Documents / tmp 并重置权限。\n\
+降级：读取版本历史（bilin / iosdump），可复制版本号与外部版本 ID；接口可在本页切换，失败会自动换另一个接口。\n\
+卸载：按「卸载方式」执行，默认彻底删除（含数据），TrollStore 应用同样适用。\n\
+长按面板管理区还可清理全部运行中 App 的缓存。\n\
+打开目录需要安装 Filza。";
 }
 
 @end

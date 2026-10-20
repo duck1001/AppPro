@@ -8,8 +8,8 @@
 #import <Foundation/Foundation.h>
 
 typedef NS_ENUM(NSInteger, ADStoreSource) {
-    ADStoreSourceIosDump = 0,
-    ADStoreSourceBilin,
+    ADStoreSourceBilin = 0,   // 默认
+    ADStoreSourceIosDump = 1,
 };
 
 @interface ADStoreVersion : NSObject

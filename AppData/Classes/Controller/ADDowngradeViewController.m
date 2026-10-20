@@ -12,7 +12,9 @@
 @property (nonatomic, strong) ADAppData *appData;
 @property (nonatomic, strong) NSArray<ADStoreVersion *> *versions;
 @property (nonatomic, strong) NSString *errorMessage;
+@property (nonatomic, strong) NSString *noteMessage;
 @property (nonatomic, assign) BOOL loading;
+@property (nonatomic, assign) BOOL didShowFallbackNotice;
 @end
 
 @implementation ADDowngradeViewController
@@ -27,19 +29,12 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.tableView.rowHeight = 52;
-    self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    self.tableView.rowHeight = 54;
 
     UIBarButtonItem *closeItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
                                                                                target:self
                                                                                action:@selector(dismissSelf)];
     self.navigationItem.leftBarButtonItem = closeItem;
-
-    UIBarButtonItem *sourceItem = [[UIBarButtonItem alloc] initWithTitle:[self sourceTitle]
-                                                                   style:UIBarButtonItemStylePlain
-                                                                  target:self
-                                                                  action:@selector(switchSource)];
-    self.navigationItem.rightBarButtonItem = sourceItem;
 
     UIRefreshControl *refresh = [[UIRefreshControl alloc] init];
     [refresh addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
@@ -48,36 +43,14 @@
     [self reload];
 }
 
-- (NSString *)sourceTitle {
-    return [NSString stringWithFormat:@"接口：%@", [[ADStoreClient sharedInstance] sourceDisplayName]];
-}
-
 - (void)dismissSelf {
     [self dismissViewControllerAnimated:YES completion:nil];
-}
-
-- (void)switchSource {
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"选择接口"
-                                                                   message:@"不同接口的版本库覆盖范围不同"
-                                                            preferredStyle:UIAlertControllerStyleActionSheet];
-    NSArray<NSString *> *names = [[ADStoreClient sharedInstance] sourceDisplayNames];
-    NSInteger current = [ADStoreClient sharedInstance].source;
-    for (NSInteger i = 0; i < (NSInteger)names.count; i++) {
-        NSString *title = i == current ? [names[i] stringByAppendingString:@" ✓"] : names[i];
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-            [[ADStoreClient sharedInstance] selectSourceAtIndex:i];
-            self.navigationItem.rightBarButtonItem.title = [self sourceTitle];
-            [self reload];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.barButtonItem = self.navigationItem.rightBarButtonItem;
-    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)reload {
     self.loading = YES;
     self.errorMessage = nil;
+    self.noteMessage = nil;
     [self.tableView reloadData];
 
     NSString *bundleID = self.appData.bundleIdentifier ?: @"";
@@ -88,7 +61,21 @@
         if (!self) return;
         self.loading = NO;
         self.versions = versions;
-        self.errorMessage = errorMessage;
+        if (versions.count > 0) {
+            // 有数据时 errorMessage 里可能是回退提示
+            self.noteMessage = errorMessage;
+            self.errorMessage = nil;
+            if (errorMessage.length && !self.didShowFallbackNotice) {
+                self.didShowFallbackNotice = YES;
+                UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"已切换接口"
+                                                                               message:errorMessage
+                                                                        preferredStyle:UIAlertControllerStyleAlert];
+                [notice addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+                [self presentViewController:notice animated:YES completion:nil];
+            }
+        } else {
+            self.errorMessage = errorMessage;
+        }
         [self.refreshControl endRefreshing];
         [self.tableView reloadData];
     }];
@@ -113,6 +100,15 @@
     return @"可用版本";
 }
 
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section != 1) return nil;
+    NSString *source = [[ADStoreClient sharedInstance] sourceDisplayName];
+    NSMutableArray *lines = [NSMutableArray array];
+    if (self.noteMessage.length) [lines addObject:self.noteMessage];
+    [lines addObject:[NSString stringWithFormat:@"当前接口：%@，可在「设置 › App Pro」里切换", source]];
+    return [lines componentsJoinedByString:@"\n"];
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:nil];
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -120,6 +116,7 @@
     cell.textLabel.font = [UIFont systemFontOfSize:15];
     cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
     cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+    cell.detailTextLabel.numberOfLines = 1;
 
     if (indexPath.section == 0) {
         if (indexPath.row == 0) {
@@ -132,29 +129,32 @@
             cell.textLabel.text = @"标识";
             cell.detailTextLabel.text = self.appData.bundleIdentifier ?: @"未知";
         }
-        cell.textLabel.numberOfLines = 1;
-        cell.detailTextLabel.numberOfLines = 1;
         return cell;
     }
 
     if (self.loading) {
-        cell.textLabel.text = @"正在查询版本…";
+        cell.textLabel.text = @"正在获取版本列表…";
+        cell.textLabel.textColor = [UIColor secondaryLabelColor];
         UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
         [spinner startAnimating];
         cell.accessoryView = spinner;
         return cell;
     }
+
     if (self.errorMessage.length) {
         cell.textLabel.text = self.errorMessage;
         cell.textLabel.numberOfLines = 0;
-        cell.textLabel.textColor = [UIColor secondaryLabelColor];
         cell.textLabel.font = [UIFont systemFontOfSize:14];
+        cell.textLabel.textColor = [UIColor secondaryLabelColor];
         return cell;
     }
 
     ADStoreVersion *v = self.versions[indexPath.row];
-    cell.textLabel.text = [NSString stringWithFormat:@"版本 %@ (%@)", v.version, v.externalID.length ? v.externalID : @"-"];
-    cell.detailTextLabel.text = v.date.length ? [NSString stringWithFormat:@"发布于 %@", v.date] : nil;
+    cell.textLabel.text = [NSString stringWithFormat:@"版本 %@", v.version];
+    NSMutableArray *meta = [NSMutableArray array];
+    if (v.externalID.length) [meta addObject:v.externalID];
+    if (v.date.length) [meta addObject:v.date];
+    cell.detailTextLabel.text = [meta componentsJoinedByString:@" · "];
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     return cell;
@@ -166,10 +166,10 @@
     if (self.loading || self.errorMessage.length || indexPath.row >= (NSInteger)self.versions.count) return;
 
     ADStoreVersion *v = self.versions[indexPath.row];
-    NSString *message = [NSString stringWithFormat:@"版本：%@\n日期：%@\n外部版本 ID：%@", v.version, v.date.length ? v.date : @"未知", v.externalID.length ? v.externalID : @"无"];
+    NSString *message = [NSString stringWithFormat:@"版本：%@\n日期：%@\n外部版本 ID：%@\n\n安装旧版需要 Apple 签名清单，本工具只提供版本信息与复制。", v.version, v.date.length ? v.date : @"未知", v.externalID.length ? v.externalID : @"无"];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"版本信息" message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"复制外部版本 ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [[UIPasteboard generalPasteboard] setString:v.externalID ?: v.version ?: @""];
+        [[UIPasteboard generalPasteboard] setString:v.externalID.length ? v.externalID : (v.version ?: @"")];
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"打开 App Store" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
         [self.appData openInAppStore];

@@ -222,20 +222,14 @@
                     [self presentDowngradeList];
                 }];
 
-                // 卸载（保留数据）
+                // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除
+                BOOL keepData = [[NSUserDefaults standardUserDefaults] boolForKey:@"ADUninstallKeepData"];
                 [actionsBar addItemWithTitle:@"卸载"
-                                      detail:@"保留数据"
-                                       image:[ADHelper actionImage:@"arrow.down.app" fallback:@"OffloadApp"]
+                                      detail:(keepData ? @"保留数据" : @"含数据")
+                                       image:[ADHelper actionImage:(keepData ? @"arrow.down.app" : @"trash.fill") fallback:@"OffloadApp"]
                                      handler:^{
-                    [self confirmUninstallKeepingData:YES];
-                }];
-
-                // 彻底删除（含数据）
-                [actionsBar addItemWithTitle:@"删除"
-                                      detail:@"含数据"
-                                       image:[ADHelper actionImage:@"trash.fill" fallback:@"ClearData"]
-                                     handler:^{
-                    [self confirmUninstallKeepingData:NO];
+                    BOOL keep = [[NSUserDefaults standardUserDefaults] boolForKey:@"ADUninstallKeepData"];
+                    [self confirmUninstallKeepingData:keep];
                 }];
 
                 // Set Cache Size
@@ -404,6 +398,16 @@
             }
             [actions addObject:downgradeMenu];
 
+            // 清理所有运行中 App 的缓存
+            UIImage *broomIcon = [ADHelper sfSymbol:@"sparkles" pointSize:20];
+            UIAction *cleanAction = [UIAction actionWithTitle:@"清理全部 App 缓存"
+                                                        image:broomIcon
+                                                   identifier:nil
+                                                      handler:^(__kindof UIAction * _Nonnull a) {
+                [self clearCachesOfRunningApps];
+            }];
+            [actions addObject:cleanAction];
+
             // 彻底删除
             UIImage *trashIcon = [ADHelper sfSymbol:@"trash.fill" pointSize:20];
             UIAction *deleteAction = [UIAction actionWithTitle:@"彻底删除应用"
@@ -490,8 +494,28 @@
         UISheetPresentationController *sheet = nav.sheetPresentationController;
         sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent, UISheetPresentationControllerDetent.largeDetent];
         sheet.prefersGrabberVisible = YES;
+        sheet.preferredCornerRadius = 22;
     }
-    [self.dataViewController presentViewController:nav animated:YES completion:nil];
+    UIViewController *presenter = self.dataViewController.presentingViewController ?: self.dataViewController;
+    [presenter presentViewController:nav animated:YES completion:nil];
+}
+
+#pragma mark - 清理运行中 App 缓存
+
+- (void)clearCachesOfRunningApps {
+    UIAlertController *loading = [UIAlertController alertControllerWithTitle:@"正在清理" message:@"清理运行中 App 的缓存…" preferredStyle:UIAlertControllerStyleAlert];
+    [self.dataViewController presentViewController:loading animated:YES completion:nil];
+
+    [ADHelper clearCachesOfRunningApplicationsWithCompletion:^(NSInteger count, NSString *formattedSize) {
+        [loading dismissViewControllerAnimated:YES completion:^{
+            [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
+            [self showConfirmationAlertWithTitle:@"清理完成"
+                                         message:[NSString stringWithFormat:@"已清理 %ld 个运行中的 App，释放约 %@ 缓存。", (long)count, formattedSize ?: @"0 KB"]
+                                    confirmTitle:@"好"
+                                   confirmStyle:UIAlertActionStyleCancel
+                                 confirmHandler:nil];
+        }];
+    }];
 }
 
 #pragma mark - 卸载 / 删除

@@ -73,9 +73,9 @@
 - (void)setApplicationShortcutItems:(NSArray *)items {
     if ([ADSettings forceTouchMenuEnabled] && [self ad_isSupportedIcon]) {
         NSMutableArray *newItems = [NSMutableArray arrayWithArray:items?:@[]];
-        SBSApplicationShortcutItem *shortcutItem = [ADHelper applicationShortcutItem];
-        if (shortcutItem) {
-            [newItems insertObject:shortcutItem atIndex:0];
+        NSArray *appProItems = [ADHelper applicationShortcutItems];
+        for (NSInteger i = (NSInteger)appProItems.count - 1; i >= 0; i--) {
+            [newItems insertObject:appProItems[i] atIndex:0];
         }
         %orig(newItems);
     } else {
@@ -87,6 +87,28 @@
     NSLog(@"[AppData]: iconView: %@",iconView);
     if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
         [ADDataViewController presentControllerFromSBIconView:iconView fromContextMenu:YES];
+    } else if ([item.type isEqualToString:kSBApplicationShortcutClearCachesType]) {
+        [ADHelper clearCachesOfRunningApplicationsWithCompletion:^(NSInteger count, NSString *formattedSize) {
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"清理完成"
+                                                                           message:[NSString stringWithFormat:@"已清理 %ld 个运行中的 App，释放约 %@ 缓存。", (long)count, formattedSize ?: @"0 KB"]
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+            UIViewController *root = nil;
+            UIApplication *app = [UIApplication sharedApplication];
+            if (@available(iOS 13.0, *)) {
+                for (UIScene *scene in app.connectedScenes) {
+                    if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+                    if (scene.activationState != UISceneActivationStateForegroundActive) continue;
+                    for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+                        if (w.isKeyWindow) { root = w.rootViewController; break; }
+                    }
+                    if (root) break;
+                }
+            }
+            if (!root) root = app.keyWindow.rootViewController;
+            while (root.presentedViewController) root = root.presentedViewController;
+            [root presentViewController:alert animated:YES completion:nil];
+        }];
     } else {
         %orig;
     }
@@ -152,6 +174,12 @@
 %hook SBUIAppIconForceTouchController
 
 - (void)appIconForceTouchShortcutViewController:(id)arg1 activateApplicationShortcutItem:(SBSApplicationShortcutItem *)item {
+    if ([item.type isEqualToString:kSBApplicationShortcutClearCachesType]) {
+        [self dismissAnimated:YES withCompletionHandler:nil];
+        [ADHelper clearCachesOfRunningApplicationsWithCompletion:^(NSInteger count, NSString *formattedSize) {
+        }];
+        return;
+    }
     if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
         [self dismissAnimated:YES withCompletionHandler:nil];
         
