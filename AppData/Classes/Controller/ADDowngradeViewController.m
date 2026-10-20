@@ -93,6 +93,37 @@
     }];
 }
 
+#pragma mark - 原生商店授权
+
+- (void)requestStoreVersion:(ADStoreVersion *)version {
+    NSString *itemID = [self.appData storeItemID];
+    if (![itemID isKindOfClass:[NSString class]] || !itemID.length || [itemID isEqualToString:@"0"]) {
+        [self presentSimpleAlert:@"无法降级" message:@"取不到 App Store ID"];
+        return;
+    }
+
+    NSString *externalID = version.externalID.length ? version.externalID : @"";
+    NSString *bundleID = self.appData.bundleIdentifier ?: @"";
+
+    NSArray<NSString *> *candidates = @[
+        // 带 externalVersionId 的购买请求：系统弹原生密码 / 面容，下完后直接装指定版本
+        [NSString stringWithFormat:@"itms-apps://buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/buyProduct?id=%@&mt=8&externalVersionId=%@", itemID, externalID],
+        [NSString stringWithFormat:@"itms-services://?action=purchaseIntent&bundleId=%@&appAdamId=%@&externalVersionId=%@", bundleID, itemID, externalID],
+        [NSString stringWithFormat:@"itms-apps://apps.apple.com/app/id%@?externalVersionId=%@", itemID, externalID],
+        [NSString stringWithFormat:@"itms-apps://apps.apple.com/app/id%@", itemID]
+    ];
+
+    for (NSString *string in candidates) {
+        NSURL *url = [NSURL URLWithString:string];
+        if (!url) continue;
+        if ([[UIApplication sharedApplication] canOpenURL:url]) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return;
+        }
+    }
+    [self presentSimpleAlert:@"无法降级" message:@"系统不接受 App Store 请求"];
+}
+
 #pragma mark - 提示
 
 - (void)presentSimpleAlert:(NSString *)title message:(NSString *)message {
@@ -287,6 +318,28 @@
     return cell;
 }
 
+- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
+    if (indexPath.section != 0 || self.loading || self.errorMessage.length) return nil;
+    if (indexPath.row >= (NSInteger)self.versions.count) return nil;
+    ADStoreVersion *v = self.versions[indexPath.row];
+
+    return [UIContextMenuConfiguration configurationWithIdentifier:indexPath previewProvider:nil actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
+        UIAction *linkAction = [UIAction actionWithTitle:@"从链接安装此版本"
+                                                   image:[ADHelper sfSymbol:@"link" pointSize:18]
+                                              identifier:nil
+                                                 handler:^(__kindof UIAction * _Nonnull action) {
+            [self promptIPAURLForVersion:v];
+        }];
+        UIAction *copyAction = [UIAction actionWithTitle:@"复制版本 ID"
+                                                   image:[ADHelper sfSymbol:@"doc.on.doc" pointSize:18]
+                                              identifier:nil
+                                                 handler:^(__kindof UIAction * _Nonnull action) {
+            [[UIPasteboard generalPasteboard] setString:v.externalID.length ? v.externalID : (v.version ?: @"")];
+        }];
+        return [UIMenu menuWithTitle:[NSString stringWithFormat:@"版本 %@", v.version] children:@[linkAction, copyAction]];
+    }];
+}
+
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 1) {
@@ -303,7 +356,10 @@
         }];
         return;
     }
-    [self promptIPAURLForVersion:v];
+
+    // 没有本地 IPA：交给 App Store 用 externalVersionId 拉指定版本
+    // 密码 / 面容由系统弹出，我们不碰凭证
+    [self requestStoreVersion:v];
 }
 
 @end
