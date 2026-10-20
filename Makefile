@@ -1,0 +1,30 @@
+THEOS_DEVICE_IP = localhost
+THEOS_DEVICE_PORT = 2222
+
+TARGET := iphone:clang:latest:14.0:14.0
+ARCHS = arm64 arm64e
+
+INSTALL_TARGET_PROCESSES = SpringBoard
+
+include $(THEOS)/makefiles/common.mk
+
+TWEAK_NAME = AppPro
+AppPro_FILES = AppData/AppData.xm AppData/Classes/Controller/ADDataViewController.m AppData/Classes/Controller/DataSource/ADMainDataSource.m AppData/Classes/Controller/DataSource/ADMoreDataSource.m AppData/Classes/Controller/Cells/ADActionsBarView.m AppData/Classes/Controller/Cells/ADExpandableSectionHeaderView.m AppData/Classes/Controller/Cells/ADTitleSectionHeaderView.m AppData/Classes/Helpers/ADAppearance.m AppData/Classes/Helpers/ADHelper.m AppData/Classes/Helpers/ADSettings.m AppData/Classes/Model/ADAppData.m AppData/Classes/Presentation/ADDataPresentationAnimator.m AppData/Classes/Presentation/ADDataPresentationController.m AppData/Classes/Presentation/ADDataPresentationManager.m AppData/Classes/Tools/ADTCC.m AppData/Classes/Tools/ADTerminator.m AppData/Vendors/NRFileManager/NRFileManager.m
+AppPro_FRAMEWORKS = UIKit Foundation
+AppPro_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+AppPro_PRIVATE_FRAMEWORKS =
+
+BUNDLE_NAME = AppProPrefs
+AppProPrefs_FILES = AppProPrefs/ADPreferencesController.m AppProPrefs/Classes/ADPrefsHelper.m AppProPrefs/Classes/Cells/ADHeaderTableViewCell.m AppProPrefs/Classes/Cells/ADSwitchTableViewCell.m AppProPrefs/Classes/Controllers/ADSelectListTableViewController.m
+AppProPrefs_FRAMEWORKS = UIKit Foundation
+AppProPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations
+AppProPrefs_INSTALL_PATH = /Library/PreferenceBundles
+AppProPrefs_PRIVATE_FRAMEWORKS = Preferences
+
+include $(THEOS_MAKE_PATH)/tweak.mk
+include $(THEOS_MAKE_PATH)/bundle.mk
+
+after-install::
+	install.exec "killall -9 SpringBoard"
+
+subprojects += .

@@ -1,0 +1,10 @@
+Package: com.duck.apppro
+Name: App Pro
+Version: 0.0.1-1
+Description: View & Manage Applications Data from your Home Screen (iOS 15-16)
+Section: Tweaks
+Depends: mobilesubstrate, preferenceloader
+Conflicts: com.fouadraheb.appdata
+Architecture: iphoneos-arm
+Author: duck
+Maintainer: duck
