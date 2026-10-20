@@ -21,10 +21,11 @@
 @property (nonatomic, strong) UIStackView *currentRow;
 @property (nonatomic, strong) NSMutableArray<ADActionButton *> *buttons;
 @property (nonatomic, strong) NSMutableDictionary<NSNumber *, ADActionBarBlock> *longPressHandlers;
+@property (nonatomic, assign) NSInteger rowsCount;
 @end
 
-static const CGFloat kADRowHeight = 92.0;
-static const CGFloat kADRowSpacing = 8.0;
+static const CGFloat kADRowHeight = 74.0;
+static const CGFloat kADRowSpacing = 6.0;
 
 
 
@@ -65,6 +66,12 @@ static const CGFloat kADRowSpacing = 8.0;
     [self addArrangedSubview:row];
     [row.heightAnchor constraintEqualToConstant:kADRowHeight].active = YES;
     self.currentRow = row;
+    self.rowsCount += 1;
+}
+
+- (void)beginNewRow {
+    if (self.currentRow.arrangedSubviews.count == 0) return;
+    [self addRow];
 }
 
 - (void)addItemWithTitle:(NSString *)title detail:(NSString *)detail image:(UIImage *)image handler:(ADActionBarBlock)handler {
@@ -82,7 +89,7 @@ static const CGFloat kADRowSpacing = 8.0;
     view.actionImageView.contentMode = UIViewContentModeScaleAspectFit;
     view.actionImageView.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:view.actionImageView];
-    [view.actionImageView.topAnchor constraintEqualToAnchor:view.topAnchor constant:8].active = YES;
+    [view.actionImageView.topAnchor constraintEqualToAnchor:view.topAnchor constant:5].active = YES;
     [view.actionImageView.centerXAnchor constraintEqualToAnchor:view.centerXAnchor].active = YES;
     [view.actionImageView.widthAnchor constraintEqualToAnchor:view.actionImageView.heightAnchor].active = YES;
     [view.actionImageView.heightAnchor constraintEqualToAnchor:view.heightAnchor multiplier:0.28].active = YES;
@@ -109,14 +116,14 @@ static const CGFloat kADRowSpacing = 8.0;
     view.nameLabel.tag = 2;
     view.nameLabel.userInteractionEnabled = NO;
     view.nameLabel.textAlignment = NSTextAlignmentCenter;
-    view.nameLabel.font = [UIFont systemFontOfSize:11.5];
+    view.nameLabel.font = [UIFont systemFontOfSize:9.5];
     view.nameLabel.numberOfLines = 1;
     view.nameLabel.adjustsFontSizeToFitWidth = YES;
     view.nameLabel.minimumScaleFactor = 0.75;
     [view.nameLabel setText:title];
     view.nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:view.nameLabel];
-    [view.nameLabel.topAnchor constraintEqualToAnchor:view.actionImageView.bottomAnchor constant:3].active = YES;
+    [view.nameLabel.topAnchor constraintEqualToAnchor:view.actionImageView.bottomAnchor constant:2].active = YES;
     [view.nameLabel.leadingAnchor constraintEqualToAnchor:view.leadingAnchor].active = YES;
     [view.nameLabel.trailingAnchor constraintEqualToAnchor:view.trailingAnchor].active = YES;
 
@@ -126,7 +133,7 @@ static const CGFloat kADRowSpacing = 8.0;
         view.detailLabel.tag = 3;
         view.detailLabel.userInteractionEnabled = NO;
         view.detailLabel.textAlignment = NSTextAlignmentCenter;
-        view.detailLabel.font = [UIFont systemFontOfSize:9.5];
+        view.detailLabel.font = [UIFont systemFontOfSize:8.5];
         view.detailLabel.adjustsFontSizeToFitWidth = YES;
         view.detailLabel.minimumScaleFactor = 0.8;
         [view.detailLabel setText:detail];

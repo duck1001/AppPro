@@ -17,6 +17,12 @@ typedef void(^ADActionBarBlock)(void);
 /// 指定行数的整体高度（含行间距）
 + (CGFloat)heightForRows:(NSInteger)rows;
 
+/// 当前已有几行
+@property (nonatomic, assign, readonly) NSInteger rowsCount;
+
+/// 在本行满了之后开新行
+- (void)beginNewRow;
+
 - (void)addItemWithTitle:(NSString *)title detail:(NSString *)detail image:(UIImage *)image handler:(ADActionBarBlock)handler;
 
 /// 开始新的一行（之后的 item 放到下一行）

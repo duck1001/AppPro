@@ -216,12 +216,43 @@
                     }
                 }];
                 
-                // 降级
+                // 版本管理
                 [actionsBar addItemWithTitle:@"版本管理"
                                       detail:self.appData.version
                                        image:[ADHelper actionImage:@"arrow.down.circle" fallback:@"OffloadApp"]
                                      handler:^{
                     [self presentDowngradeList];
+                }];
+
+                // RootHide 黑名单开关
+                ADRoothideManager *rootHide = [ADRoothideManager sharedInstance];
+                BOOL rootHideAvailable = [rootHide isAvailable];
+                BOOL blacklisted = rootHideAvailable && [rootHide isAppBlacklisted:self.appData.bundleIdentifier];
+                [actionsBar addItemWithTitle:@"RootHide"
+                                      detail:(rootHideAvailable ? (blacklisted ? @"已加入" : @"未加入") : @"不可用")
+                                       image:[ADHelper actionImage:(blacklisted ? @"shield.slash" : @"shield.lefthalf.filled") fallback:@"OffloadApp"]
+                                     handler:^{
+                    ADRoothideManager *manager = [ADRoothideManager sharedInstance];
+                    if (![manager isAvailable]) {
+                        [self showConfirmationAlertWithTitle:@"RootHide 不可用" message:@"未检测到 RootHide 环境。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
+                        return;
+                    }
+                    BOOL now = [manager isAppBlacklisted:self.appData.bundleIdentifier];
+                    BOOL ok = [manager setApp:self.appData.bundleIdentifier blacklisted:!now];
+                    if (!ok) {
+                        [self showConfirmationAlertWithTitle:@"写入失败" message:@"无法写入 RootHide 配置。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
+                        return;
+                    }
+                    BOOL after = [manager isAppBlacklisted:self.appData.bundleIdentifier];
+                    [weakActionsBar setDetail:(after ? @"已加入" : @"未加入") forItemAtIndex:5];
+                }];
+
+                // 一键清理全部运行中 App 的缓存
+                [actionsBar addItemWithTitle:@"一键清理"
+                                      detail:@"全部 App"
+                                       image:[ADHelper actionImage:@"sparkles" fallback:@"ClearCache"]
+                                     handler:^{
+                    [self runGlobalCacheClean];
                 }];
 
                 // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除；系统应用不可删
@@ -235,7 +266,7 @@
                     [self confirmUninstallKeepingData:keep];
                 }];
                 if (!removable) {
-                    [actionsBar setItemEnabled:NO atIndex:5];
+                    [actionsBar setItemEnabled:NO atIndex:7];
                 }
 
                 // Set Cache Size
@@ -305,7 +336,7 @@
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if ([self isManageSection:indexPath.section]) {
         if (indexPath.row == 0) {
-            return [ADActionsBarView heightForRows:1] + 10;
+            return [ADActionsBarView heightForRows:1] + 4;
         }
         return 45;
     }
@@ -379,40 +410,7 @@
                                                         actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
             NSMutableArray<UIMenuElement *> *actions = [NSMutableArray new];
 
-            // 1) 清理全部缓存
-            UIImage *sparkIcon = [ADHelper sfSymbol:@"sparkles" pointSize:20];
-            UIAction *cleanAction = [UIAction actionWithTitle:@"清理 app 缓存"
-                                                        image:sparkIcon
-                                                   identifier:nil
-                                                      handler:^(__kindof UIAction * _Nonnull a) {
-                [self runGlobalCacheClean];
-            }];
-            [actions addObject:cleanAction];
-
-            // 2) RootHide 黑名单开关
-            ADRoothideManager *rootHide = [ADRoothideManager sharedInstance];
-            if ([rootHide isAvailable]) {
-                BOOL blacklisted = [rootHide isAppBlacklisted:self.appData.bundleIdentifier];
-                NSString *title = blacklisted ? @"移出 RootHide 黑名单" : @"加入 RootHide 黑名单";
-                UIImage *icon = [ADHelper sfSymbol:(blacklisted ? @"shield.slash" : @"shield.lefthalf.filled") pointSize:20];
-                UIAction *blacklistAction = [UIAction actionWithTitle:title
-                                                                image:icon
-                                                           identifier:nil
-                                                              handler:^(__kindof UIAction * _Nonnull a) {
-                    BOOL now = [rootHide isAppBlacklisted:self.appData.bundleIdentifier];
-                    BOOL ok = [rootHide setApp:self.appData.bundleIdentifier blacklisted:!now];
-                    if (!ok) {
-                        [self showConfirmationAlertWithTitle:@"操作失败"
-                                                     message:@"无法写入 RootHide 配置，请确认已安装 RootHide。"
-                                                confirmTitle:@"好"
-                                               confirmStyle:UIAlertActionStyleCancel
-                                             confirmHandler:nil];
-                    }
-                }];
-                [actions addObject:blacklistAction];
-            }
-
-            // 3) 版本管理（接口在设置里，菜单只负责打开列表）
+            // 1) 版本管理
             UIImage *downgradeIcon = [ADHelper sfSymbol:@"arrow.down.circle" pointSize:20];
             UIAction *versionAction = [UIAction actionWithTitle:@"版本管理"
                                                           image:downgradeIcon
@@ -422,7 +420,7 @@
             }];
             [actions addObject:versionAction];
 
-            // 4) 彻底删除（系统应用不提供）
+            // 2) 彻底删除（系统应用不提供）
             if (self.appData.isRemovable) {
                 UIImage *trashIcon = [ADHelper sfSymbol:@"trash.fill" pointSize:20];
                 UIAction *deleteAction = [UIAction actionWithTitle:@"彻底删除应用"
