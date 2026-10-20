@@ -51,6 +51,16 @@
     self.theSwitch.on = [ADSettings boolForKey:self.switchKey];
 }
 
+- (void)configureWithTitle:(NSString *)title switchKey:(NSString *)key symbolName:(NSString *)symbolName {
+    [self configureWithTitle:title switchKey:key];
+    if (@available(iOS 13.0, *)) {
+        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium];
+        self.imageView.image = [[UIImage systemImageNamed:symbolName withConfiguration:config] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        self.imageView.tintColor = [UIColor systemBlueColor];
+        self.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    }
+}
+
 - (void)didChangeSwitch:(UISwitch *)theSwitch {
     [ADSettings setObject:@(theSwitch.isOn) forKey:self.switchKey];
 }

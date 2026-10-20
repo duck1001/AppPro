@@ -17,14 +17,35 @@
 
 @interface ADPreferencesController () <UITableViewDelegate, UITableViewDataSource>
 @property (nonatomic, strong) UITableView *tableView;
++ (NSString *)bundleVersionString;
+- (void)applySymbol:(NSString *)name toCell:(UITableViewCell *)cell;
 @end
 
 @implementation ADPreferencesController
 
+- (void)applySymbol:(NSString *)name toCell:(UITableViewCell *)cell {
+    if (@available(iOS 13.0, *)) {
+        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightMedium];
+        cell.imageView.image = [[UIImage systemImageNamed:name withConfiguration:config] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        cell.imageView.tintColor = [UIColor systemBlueColor];
+        cell.imageView.contentMode = UIViewContentModeScaleAspectFit;
+    }
+}
+
++ (NSString *)bundleVersionString {
+    NSDictionary *info = [[NSBundle bundleForClass:[self class]] infoDictionary];
+    NSString *shortVersion = info[@"CFBundleShortVersionString"] ?: @"0.0.1-2";
+    NSString *build = info[@"CFBundleVersion"];
+    if (build.length && ![build isEqualToString:shortVersion]) {
+        return shortVersion;
+    }
+    return shortVersion;
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     
-    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
+    self.tableView = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.tableView.delegate = self;
     self.tableView.dataSource = self;
     [self.view addSubview:self.tableView];
@@ -66,11 +87,11 @@
     } else if (indexPath.section == 1) {
         if (indexPath.row == 0) {
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"上滑手势" switchKey:kSwipeUpEnabled];
+            [cell configureWithTitle:@"上滑手势" switchKey:kSwipeUpEnabled symbolName:@"hand.draw.fill"];
             return cell;
         } else if (indexPath.row == 1) {
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"重按菜单" switchKey:kForceTouchMenuEnabled];
+            [cell configureWithTitle:@"重按菜单" switchKey:kForceTouchMenuEnabled symbolName:@"hand.tap.fill"];
             return cell;
         }
     } else if (indexPath.section == 2) {
@@ -79,6 +100,7 @@
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"AppearanceCellIdentifier"];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             cell.textLabel.text = @"外观";
+            [self applySymbol:@"circle.lefthalf.filled" toCell:cell];
         }
         cell.detailTextLabel.text = [ADSettings titleForAppearanceStyle:[ADSettings integerForKey:kAppearance]];
         return cell;
@@ -88,20 +110,23 @@
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"InfoCellIdentifier"];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
             cell.textLabel.text = @"使用说明";
+            [self applySymbol:@"info.circle.fill" toCell:cell];
         }
         return cell;
     } else if (indexPath.section == 4) {
-        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"DeveloperCellIdentifier"];
+        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AboutCellIdentifier"];
         if (!cell) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"DeveloperCellIdentifier"];
-            cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"AboutCellIdentifier"];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
         }
         if (indexPath.row == 0) {
-            cell.textLabel.text = @"原作者 Fouad Raheb";
-            cell.detailTextLabel.text = @"Twitter";
-        } else if (indexPath.row == 1) {
-            cell.textLabel.text = @"源代码";
-            cell.detailTextLabel.text = @"GitHub";
+            cell.textLabel.text = @"作者";
+            [self applySymbol:@"person.crop.circle.fill" toCell:cell];
+            cell.detailTextLabel.text = @"Milkyway";
+        } else {
+            cell.textLabel.text = @"版本";
+            [self applySymbol:@"number.circle.fill" toCell:cell];
+            cell.detailTextLabel.text = [[self class] bundleVersionString];
         }
         return cell;
     }
@@ -112,7 +137,7 @@
     switch (section) {
         case 1: return @"激活方式";
         case 2: return nil;
-        case 4: return @"开发者";
+        case 4: return @"关于";
         default: return nil;
     }
 }
@@ -151,11 +176,7 @@
     } else if (indexPath.section == 3) {
         [self.navigationController pushViewController:[ADPreferencesInfoViewController new] animated:YES];
     } else if (indexPath.section == 4) {
-        if (indexPath.item == 0) {
-            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://twitter.com/FouadRaheb"] options:@{} completionHandler:nil];
-        } else if (indexPath.item == 1) {
-            [[UIApplication sharedApplication] openURL:[NSURL URLWithString:@"https://github.com/FouadRaheb/AppData"] options:@{} completionHandler:nil];
-        }
+        // 作者 / 版本，仅展示
     }
 }
 

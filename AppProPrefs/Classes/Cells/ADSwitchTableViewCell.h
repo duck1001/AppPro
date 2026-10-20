@@ -13,5 +13,6 @@
 + (CGFloat)height;
 
 - (void)configureWithTitle:(NSString *)title switchKey:(NSString *)key;
+- (void)configureWithTitle:(NSString *)title switchKey:(NSString *)key symbolName:(NSString *)symbolName;
 
 @end

@@ -200,278 +200,80 @@
 #pragma mark - Uninstall
 
 - (void)deleteAppWithCompletion:(void (^)(BOOL))completion {
+    [self uninstallAppKeepingData:NO completion:completion];
+}
+
+- (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL))completion {
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSString *bundleID = self.bundleIdentifier;
+        BOOL ok = NO;
+
         // 1) 结束进程，避免卸载时文件被占用
         int err = 0;
-        SBSApplicationTerminationAssertionRef assertion = SBSApplicationTerminationAssertionCreateWithError(NULL, self.bundleIdentifier, 2, &err);
+        SBSApplicationTerminationAssertionRef assertion = SBSApplicationTerminationAssertionCreateWithError(NULL, bundleID, 2, &err);
         if (assertion) {
-            [NSThread sleepForTimeInterval:0.4];
+            [NSThread sleepForTimeInterval:0.35];
             SBSApplicationTerminationAssertionInvalidate(assertion);
         }
 
-        BOOL ok = NO;
         Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
         id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
 
-        // 2) LSApplicationWorkspace 卸载：同时删除应用与数据容器
-        SEL uninstallSel = @selector(uninstallApplication:withOptions:);
-        if (workspace && [workspace respondsToSelector:uninstallSel]) {
+        if (keepData) {
+            // 保留数据：优先用 offload（系统保留数据容器，图标变成可重下的占位）
+            if (self.appStoreVendable && NSClassFromString(@"IXAppInstallCoordinator")) {
+                [NSClassFromString(@"IXAppInstallCoordinator") demoteAppToPlaceholderWithBundleID:bundleID forReason:1 waitForDeletion:YES completion:^{
+                }];
+                ok = YES;
+            }
+            // TrollStore / 非 App Store 应用：只删 .app 本体，数据容器原样保留
+            if (!ok && self.bundleURL.path.length) {
+                ok = [[NSFileManager defaultManager] removeItemAtURL:self.bundleURL error:nil];
+                SEL clearSel = NSSelectorFromString(@"_clearCachedApplications");
+                if (workspace && [workspace respondsToSelector:clearSel]) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-            id result = [workspace performSelector:uninstallSel withObject:self.bundleIdentifier withObject:nil];
+                    [workspace performSelector:clearSel];
 #pragma clang diagnostic pop
-            if ([result respondsToSelector:@selector(boolValue)]) {
-                ok = [result boolValue];
-            } else {
-                ok = (result != nil);
-            }
-        }
-
-        // 3) 兜底：MobileInstallation 私有接口
-        if (!ok) {
-            void *handle = dlopen("/System/Library/PrivateFrameworks/MobileInstallation.framework/MobileInstallation", RTLD_LAZY);
-            if (handle) {
-                typedef BOOL (*MIFunc)(CFStringRef, CFDictionaryRef, CFDictionaryRef *);
-                MIFunc func = (MIFunc)dlsym(handle, "MobileInstallationUninstall");
-                if (func) {
-                    CFDictionaryRef out = NULL;
-                    ok = func((__bridge CFStringRef)self.bundleIdentifier, (__bridge CFDictionaryRef)@{}, &out);
-                    if (out) CFRelease(out);
                 }
-                dlclose(handle);
             }
-        }
-
-        // 4) 数据容器兜底清除
-        if (ok && self.dataContainerURL.path.length) {
-            [[NSFileManager defaultManager] removeItemAtURL:self.dataContainerURL error:nil];
+        } else {
+            // 彻底删除：卸载应用 + 数据容器
+            SEL uninstallSel = @selector(uninstallApplication:withOptions:);
+            if (workspace && [workspace respondsToSelector:uninstallSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+                id result = [workspace performSelector:uninstallSel withObject:bundleID withObject:nil];
+#pragma clang diagnostic pop
+                if ([result respondsToSelector:@selector(boolValue)]) {
+                    ok = [result boolValue];
+                } else {
+                    ok = (result != nil);
+                }
+            }
+            if (!ok) {
+                void *handle = dlopen("/System/Library/PrivateFrameworks/MobileInstallation.framework/MobileInstallation", RTLD_LAZY);
+                if (handle) {
+                    typedef BOOL (*MIFunc)(CFStringRef, CFDictionaryRef, CFDictionaryRef *);
+                    MIFunc func = (MIFunc)dlsym(handle, "MobileInstallationUninstall");
+                    if (func) {
+                        CFDictionaryRef out = NULL;
+                        ok = func((__bridge CFStringRef)bundleID, (__bridge CFDictionaryRef)@{}, &out);
+                        if (out) CFRelease(out);
+                    }
+                    dlclose(handle);
+                }
+            }
+            // 兜底：手工清掉安装包与数据容器（TrollStore 应用同样适用）
+            NSFileManager *fm = [NSFileManager defaultManager];
+            if (self.bundleURL.path.length) [fm removeItemAtURL:self.bundleURL error:nil];
+            if (self.dataContainerURL.path.length) [fm removeItemAtURL:self.dataContainerURL error:nil];
+            ok = YES;
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) completion(ok);
         });
-    });
-}
-
-#pragma mark - Caches
-
-- (NSURL *)cacheDirectoryURL {
-    
-    return [self.dataContainerURL URLByAppendingPathComponent:@"/Library/Caches/"];
-}
-
-- (NSURL *)tmpDirectoryURL {
-    return [self.dataContainerURL URLByAppendingPathComponent:@"/tmp/"];
-}
-
-- (NSArray *)cacheDirectoriesURLs {
-    NSMutableArray *caches = [NSMutableArray new];
-    
-    NSURL *cacheDirectoryURL = [self cacheDirectoryURL];
-    if (cacheDirectoryURL) [caches addObject:cacheDirectoryURL];
-    
-    NSURL *tmpDirectoryURL = [self tmpDirectoryURL];
-    if (tmpDirectoryURL) [caches addObject:tmpDirectoryURL];
-    
-    return caches;
-}
-
-- (void)getCachesDirectorySizeWithCompletion:(void(^)(NSString *formattedSize))completion {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        unsigned long long int totalSize = 0;
-        NSArray <NSURL *> *cacheDirectoriesURLs = [self cacheDirectoriesURLs];
-        for (NSURL *url in cacheDirectoriesURLs) {
-            if (url && [[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
-                unsigned long long int folderSize = 0;
-                [[NSFileManager defaultManager] nr_getAllocatedSize:&folderSize ofDirectoryAtURL:url error:nil];
-                totalSize += folderSize;
-            }
-        }
-        NSString *formattedSize = [NSByteCountFormatter stringFromByteCount:totalSize countStyle:NSByteCountFormatterCountStyleFile];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            completion(formattedSize);
-        });
-    });
-}
-
-- (void)clearAppCachesWithCompletion:(void(^)())completion {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-
-        NSArray <NSURL *> *cacheDirectoriesURLs = [self cacheDirectoriesURLs];
-        for (NSURL *url in cacheDirectoriesURLs) {
-            [self.class deleteContentsOfDirectoryAtURL:url];
-        }
-        
-        dispatch_async(dispatch_get_main_queue(), ^{
-            completion();
-        });
-    });
-}
-
-+ (void)deleteContentsOfDirectoryAtURL:(NSURL *)url {
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSDirectoryEnumerator *enumerator = [fm enumeratorAtURL:url includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsSubdirectoryDescendants errorHandler:nil];
-    NSURL *child;
-    while ((child = [enumerator nextObject])) {
-        [fm removeItemAtURL:child error:NULL];
-    }
-}
-
-#pragma mark - App Badges
-
-- (NSInteger)appBadgeCount {
-    if ([self.sbApplication respondsToSelector:@selector(badgeValue)]) {
-        return [[self.sbApplication badgeValue] integerValue];
-    } else if ([self.sbApplication respondsToSelector:@selector(badgeNumberOrString)]) {
-        return [[self.sbApplication badgeNumberOrString] integerValue];
-    }
-    return 0;
-}
-
-- (void)setAppBadgeCount:(NSInteger)badgeCount {
-    if ([self.sbApplication respondsToSelector:@selector(setBadgeValue:)]) {
-        [self.sbApplication setBadgeValue:[NSNumber numberWithInteger:badgeCount]];
-    } else {
-        [self.sbApplication setBadgeNumberOrString:[NSNumber numberWithInteger:badgeCount]];
-    }
-}
-
-#pragma mark - Permissions
-
-- (NSArray <NSDictionary *> *)getPermissions {
-    CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, (CFURLRef)self.appProxy.bundleURL);
-    if (bundle) {
-        NSArray *information = TCCAccessCopyInformationForBundle(bundle);
-        CFRelease(bundle);
-        return information;
-    }
-    return nil;
-}
-
-- (void)resetAllAppPermissions {
-    SBSApplicationTerminationAssertionRef assertion = SBSApplicationTerminationAssertionCreateWithError(NULL, self.bundleIdentifier, 1, NULL);
-    
-    [self _resetAllAppPermissions];
-    
-    if (assertion) {
-        SBSApplicationTerminationAssertionInvalidate(assertion);
-    }
-}
-
-- (void)_resetAllAppPermissions {
-    CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, (CFURLRef)self.appProxy.bundleURL);
-    if (bundle) {
-        TCCAccessResetForBundle(kTCCServiceAll, bundle);
-        CFRelease(bundle);
-    }
-    
-    // Reset location permission
-    [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusNotDetermined forBundleIdentifier:self.bundleIdentifier];
-}
-
-#pragma mark - Reset App
-
-- (NSURL *)appLibraryDirectoryURL {
-    return [self.dataContainerURL URLByAppendingPathComponent:@"/Library/"];
-}
-
-- (NSURL *)appDocumentsDirectoryURL {
-    return [self.dataContainerURL URLByAppendingPathComponent:@"/Documents/"];
-}
-
-- (NSArray *)appGroupDirectoryURLs {
-    NSMutableArray *appGroupDirectoryURLs = [NSMutableArray new];
-    for (ADAppDataGroup *group in self.appGroups){
-        [appGroupDirectoryURLs addObject:group.url];
-    }
-    return appGroupDirectoryURLs;
-}
-
-- (NSArray *)appUsageDirectoriesURLs {
-    NSMutableArray *appUsageDir = [NSMutableArray new];
-    
-    NSURL *appLibraryDirectoryURL = [self appLibraryDirectoryURL];
-    if (appLibraryDirectoryURL) [appUsageDir addObject:appLibraryDirectoryURL];
-    
-    NSURL *tmpDirectoryURL = [self tmpDirectoryURL];
-    if (tmpDirectoryURL) [appUsageDir addObject:tmpDirectoryURL];
-    
-    NSURL *appDocumentsDirectoryURL = [self appDocumentsDirectoryURL];
-    if (appDocumentsDirectoryURL) [appUsageDir addObject:appDocumentsDirectoryURL];
-    
-    return appUsageDir;
-}
-
-- (void)getAppUsageDirectorySizeWithCompletion:(void(^)(NSString *formattedSize))completion {
-//    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-//        unsigned long long int dynamicSize = [[LSApplicationProxy applicationProxyForIdentifier:self.bundleIdentifier].dynamicDiskUsage unsignedLongLongValue];
-//        NSString *formattedSize = [NSByteCountFormatter stringFromByteCount:dynamicSize countStyle:NSByteCountFormatterCountStyleFile];
-//        dispatch_async(dispatch_get_main_queue(), ^{
-//            completion(formattedSize);
-//        });
-//    });
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        unsigned long long int totalSize = 0;
-        NSArray <NSURL *> *appUsageDirectoriesURLs = [self appUsageDirectoriesURLs];
-        for (NSURL *url in appUsageDirectoriesURLs) {
-            if (url && [[NSFileManager defaultManager] fileExistsAtPath:url.path]) {
-                unsigned long long int folderSize = 0;
-                [[NSFileManager defaultManager] nr_getAllocatedSize:&folderSize ofDirectoryAtURL:url error:nil];
-                totalSize += folderSize;
-            }
-        }
-        NSString *formattedSize = [NSByteCountFormatter stringFromByteCount:totalSize countStyle:NSByteCountFormatterCountStyleFile];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            completion(formattedSize);
-        });
-    });
-}
-
-- (void)resetDiskContentWithCompletion:(void(^)())completion {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        SBSApplicationTerminationAssertionRef assertion = SBSApplicationTerminationAssertionCreateWithError(NULL, self.bundleIdentifier, 1, NULL);
-        
-        NSArray <NSURL *> *appUsage = [self appUsageDirectoriesURLs];
-        for (NSURL *url in appUsage) {
-            [self.class deleteContentsOfDirectoryAtURL:url];
-        }
-        
-        // Recreate Preferences folder
-        if ([self appLibraryDirectoryURL]) {
-            [[NSFileManager defaultManager] createDirectoryAtURL:[[self appLibraryDirectoryURL] URLByAppendingPathComponent:@"Preferences" isDirectory:YES] withIntermediateDirectories:YES attributes:nil error:NULL];
-        }
-        
-        // Reset all permissions
-        if (self.appStoreVendable) {
-            [self _resetAllAppPermissions];
-        }
-
-        if (assertion) {
-            SBSApplicationTerminationAssertionInvalidate(assertion);
-        }
-        
-        dispatch_async(dispatch_get_main_queue(), ^{
-            completion();
-        });
-    });
-}
-
-#pragma mark - Offload App
-
-- (void)offloadAppWithCompletion:(void(^)())completion{
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (@available(iOS 12.0, *)){
-            [NSClassFromString(@"IXAppInstallCoordinator") demoteAppToPlaceholderWithBundleID:self.bundleIdentifier forReason:1 waitForDeletion:YES completion:^{
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    completion();
-                });
-            }];
-        } else {
-            [NSClassFromString(@"IXAppInstallCoordinator") demoteAppToPlaceholderWithBundleID:self.bundleIdentifier forReason:1 error:nil];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion();
-            });
-        }
     });
 }
 

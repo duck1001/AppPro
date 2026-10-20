@@ -7,9 +7,14 @@
 //
 
 #import "ADActionsBarView.h"
+#import "ADAppearance.h"
+
+static const CGFloat kADRowHeight = 86.0;
+static const CGFloat kADRowSpacing = 8.0;
 
 @interface ADActionsBarView ()
-@property (nonatomic, strong) UIStackView *stackView;
+@property (nonatomic, strong) UIStackView *currentRow;
+@property (nonatomic, strong) NSMutableArray<ADActionButton *> *buttons;
 @end
 
 @interface ADActionButton : UIButton
@@ -22,15 +27,38 @@
 
 @implementation ADActionsBarView
 
++ (CGFloat)rowHeight {
+    return kADRowHeight;
+}
+
++ (CGFloat)heightForRows:(NSInteger)rows {
+    if (rows <= 0) return kADRowHeight;
+    return rows * kADRowHeight + (rows - 1) * kADRowSpacing;
+}
+
 - (instancetype)init {
     if (self = [super init]) {
-        self.axis = UILayoutConstraintAxisHorizontal;
+        self.axis = UILayoutConstraintAxisVertical;
         self.alignment = UIStackViewAlignmentFill;
         self.distribution = UIStackViewDistributionFillEqually;
-        self.spacing = 1;
+        self.spacing = kADRowSpacing;
         self.backgroundColor = [UIColor clearColor];
+        self.buttons = [NSMutableArray array];
+        [self addRow];
     }
     return self;
+}
+
+- (void)addRow {
+    UIStackView *row = [[UIStackView alloc] init];
+    row.axis = UILayoutConstraintAxisHorizontal;
+    row.alignment = UIStackViewAlignmentFill;
+    row.distribution = UIStackViewDistributionFillEqually;
+    row.spacing = 1;
+    row.backgroundColor = [UIColor clearColor];
+    [self addArrangedSubview:row];
+    [row.heightAnchor constraintEqualToConstant:kADRowHeight].active = YES;
+    self.currentRow = row;
 }
 
 - (void)addItemWithTitle:(NSString *)title detail:(NSString *)detail image:(UIImage *)image handler:(ADActionBarBlock)handler {
@@ -45,7 +73,7 @@
     view.actionImageView = [[UIImageView alloc] init];
     view.actionImageView.userInteractionEnabled = NO;
     [view.actionImageView setImage:[image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]];
-    view.actionImageView.contentMode = UIViewContentModeScaleAspectFill;
+    view.actionImageView.contentMode = UIViewContentModeScaleAspectFit;
     view.actionImageView.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:view.actionImageView];
     [view.actionImageView.topAnchor constraintEqualToAnchor:view.topAnchor constant:8].active = YES;
@@ -75,63 +103,70 @@
     view.nameLabel.tag = 2;
     view.nameLabel.userInteractionEnabled = NO;
     view.nameLabel.textAlignment = NSTextAlignmentCenter;
-    view.nameLabel.font = [UIFont systemFontOfSize:11];
+    view.nameLabel.font = [UIFont systemFontOfSize:10.5];
     view.nameLabel.numberOfLines = 2;
     [view.nameLabel setText:title];
     view.nameLabel.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:view.nameLabel];
-    [view.nameLabel.topAnchor constraintEqualToAnchor:view.actionImageView.bottomAnchor].active = YES;
-    [view.nameLabel.leadingAnchor constraintEqualToAnchor:view.leadingAnchor constant:2].active = YES;
-    [view.nameLabel.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:-2].active = YES;
+    [view.nameLabel.topAnchor constraintEqualToAnchor:view.actionImageView.bottomAnchor constant:2].active = YES;
+    [view.nameLabel.leadingAnchor constraintEqualToAnchor:view.leadingAnchor constant:3].active = YES;
+    [view.nameLabel.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:-3].active = YES;
 
     if (detail && detail.length > 0) {
-        [view.nameLabel.heightAnchor constraintEqualToAnchor:view.heightAnchor multiplier:0.35].active = YES;
-        
+
         view.detailLabel = [[UILabel alloc] init];
         view.detailLabel.tag = 3;
         view.detailLabel.userInteractionEnabled = NO;
         view.detailLabel.textAlignment = NSTextAlignmentCenter;
-        view.detailLabel.font = [UIFont systemFontOfSize:11];
+        view.detailLabel.font = [UIFont systemFontOfSize:10];
+        view.detailLabel.adjustsFontSizeToFitWidth = YES;
+        view.detailLabel.minimumScaleFactor = 0.8;
         [view.detailLabel setText:detail];
         view.detailLabel.translatesAutoresizingMaskIntoConstraints = NO;
         [view addSubview:view.detailLabel];
-        [view.detailLabel.topAnchor constraintEqualToAnchor:view.nameLabel.bottomAnchor].active = YES;
+        [view.detailLabel.topAnchor constraintEqualToAnchor:view.nameLabel.bottomAnchor constant:1].active = YES;
         [view.detailLabel.leadingAnchor constraintEqualToAnchor:view.leadingAnchor constant:2].active = YES;
         [view.detailLabel.trailingAnchor constraintEqualToAnchor:view.trailingAnchor constant:-2].active = YES;
-        [view.detailLabel.bottomAnchor constraintEqualToAnchor:view.bottomAnchor constant:-5].active = YES;
+        [view.detailLabel.bottomAnchor constraintLessThanOrEqualToAnchor:view.bottomAnchor constant:-5].active = YES;
     } else {
-        [view.nameLabel.bottomAnchor constraintEqualToAnchor:view.bottomAnchor constant:-5].active = YES;
+        [view.nameLabel.bottomAnchor constraintLessThanOrEqualToAnchor:view.bottomAnchor constant:-6].active = YES;
     }
     
-    [self addArrangedSubview:view];
+    [self.currentRow addArrangedSubview:view];
+    [self.buttons addObject:view];
 }
 
 - (void)setItemEnabled:(BOOL)enabled atIndex:(NSInteger)index {
-    ADActionButton *button = [self.arrangedSubviews objectAtIndex:index];
-    [button setEnabled:NO];
+    if (index < 0 || index >= (NSInteger)self.buttons.count) return;
+    ADActionButton *button = self.buttons[index];
+    [button setEnabled:enabled];
     button.actionImageView.alpha = enabled ? 1.0 : 0.5;
     button.nameLabel.alpha = enabled ? 1.0 : 0.5;
     button.detailLabel.alpha = enabled ? 1.0 : 0.5;
 }
 
 - (void)setTitle:(NSString *)title forItemAtIndex:(NSInteger)index {
-    ADActionButton *button = [self.arrangedSubviews objectAtIndex:index];
+    if (index < 0 || index >= (NSInteger)self.buttons.count) return;
+    ADActionButton *button = self.buttons[index];
     [button.nameLabel setText:title];
 }
 
 - (void)setDetail:(NSString *)detail forItemAtIndex:(NSInteger)index {
-    ADActionButton *button = [self.arrangedSubviews objectAtIndex:index];
+    if (index < 0 || index >= (NSInteger)self.buttons.count) return;
+    ADActionButton *button = self.buttons[index];
     [button.detailLabel setText:detail];
 }
 
 - (void)showLoadingIndicatorForItemAtIndex:(NSInteger)index {
-    ADActionButton *button = [self.arrangedSubviews objectAtIndex:index];
+    if (index < 0 || index >= (NSInteger)self.buttons.count) return;
+    ADActionButton *button = self.buttons[index];
     [button.actionImageView setHidden:YES];
     [button.activityIndicatorView startAnimating];
 }
 
 - (void)hideLoadingIndicatorForItemAtIndex:(NSInteger)index {
-    ADActionButton *button = [self.arrangedSubviews objectAtIndex:index];
+    if (index < 0 || index >= (NSInteger)self.buttons.count) return;
+    ADActionButton *button = self.buttons[index];
     [button.activityIndicatorView stopAnimating];
     [button.actionImageView setHidden:NO];
 }

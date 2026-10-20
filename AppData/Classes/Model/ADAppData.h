@@ -60,7 +60,12 @@
 
 #pragma mark - Uninstall
 
-/// 彻底删除：卸载应用并清除其数据容器，不保留任何数据
+/// 卸载应用
+/// keepData = YES：保留数据容器（App 本体删除/卸载，数据留下）
+/// keepData = NO ：彻底删除，应用与数据容器一起清除
+- (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL success))completion;
+
+/// 彻底删除（等价于 keepData = NO）
 - (void)deleteAppWithCompletion:(void (^)(BOOL success))completion;
 
 #pragma mark - Permissions

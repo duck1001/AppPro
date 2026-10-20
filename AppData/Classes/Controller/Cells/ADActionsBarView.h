@@ -12,7 +12,15 @@ typedef void(^ADActionBarBlock)(void);
 
 @interface ADActionsBarView : UIStackView
 
+/// 单行按钮高度
++ (CGFloat)rowHeight;
+/// 指定行数的整体高度（含行间距）
++ (CGFloat)heightForRows:(NSInteger)rows;
+
 - (void)addItemWithTitle:(NSString *)title detail:(NSString *)detail image:(UIImage *)image handler:(ADActionBarBlock)handler;
+
+/// 开始新的一行（之后的 item 放到下一行）
+- (void)addRow;
 
 - (void)setTitle:(NSString *)title forItemAtIndex:(NSInteger)index;
 - (void)setDetail:(NSString *)detail forItemAtIndex:(NSInteger)index;
