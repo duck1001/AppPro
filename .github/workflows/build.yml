@@ -21,43 +21,40 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Cache theos toolchain
+        id: theos-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/theos
+          key: theos-${{ runner.os }}-${{ matrix.scheme }}-v3
+
       - name: Install theos
+        if: steps.theos-cache.outputs.cache-hit != 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           brew install ldid xz
-          git clone --depth 1 https://github.com/theos/theos.git $HOME/theos
-          # dm.pl for new dpkg-deb
           sudo mkdir -p /usr/local/bin
           curl -L https://github.com/theos/dm.pl/raw/master/dm.pl -o /usr/local/bin/dm.pl
           sudo chmod +x /usr/local/bin/dm.pl
-          # vendor (update-theos) + sdks（macOS runner 用 Xcode toolchain，无需下载）
-          export THEOS=$HOME/theos
-          $THEOS/bin/update-theos
-          $THEOS/bin/install-sdk latest
-          echo "THEOS=$HOME/theos" >> $GITHUB_ENV
-
-      - name: Patch roothide scheme
-        if: matrix.scheme == 'roothide'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # roothide 官方 theos 整仓替换（vendor 子模块含 roothide headers/lib/mod）
-          rm -rf $HOME/theos
-          git clone --recursive --depth 1 https://github.com/roothide/theos.git $HOME/theos
-          # dm.pl
-          sudo mkdir -p /usr/local/bin
-          curl -L https://github.com/theos/dm.pl/raw/master/dm.pl -o /usr/local/bin/dm.pl
-          sudo chmod +x /usr/local/bin/dm.pl
-          # sdk
-          curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
-          unzip -q master.zip -d $HOME/theos/sdks_tmp
-          mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
-          rm -rf master.zip $HOME/theos/sdks_tmp
-          echo "roothide theos ready"
+          if [ "${{ matrix.scheme }}" = "roothide" ]; then
+            # roothide 官方 theos（vendor 子模块含 roothide headers/lib/mod）
+            git clone --recursive --depth 1 https://github.com/roothide/theos.git $HOME/theos
+            curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
+            unzip -q master.zip -d $HOME/theos/sdks_tmp
+            mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
+            rm -rf master.zip $HOME/theos/sdks_tmp
+          else
+            git clone --depth 1 https://github.com/theos/theos.git $HOME/theos
+            export THEOS=$HOME/theos
+            $THEOS/bin/update-theos
+            $THEOS/bin/install-sdk latest
+          fi
 
       - name: Build package (${{ matrix.scheme }})
-        run: make package FINALPACKAGE=1 ${{ matrix.args }}
+        run: |
+          export THEOS=$HOME/theos
+          make package FINALPACKAGE=1 ${{ matrix.args }}
 
       - name: Rename deb
         run: |
