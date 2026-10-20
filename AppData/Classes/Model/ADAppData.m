@@ -195,9 +195,15 @@
         if ([path hasPrefix:prefix]) return ADAppInstallTypeSystem;
     }
 
-    // 只有带 App Store 收据的才算商店应用；其余一律按巨魔/侧载处理
+    // App Store 应用判定：收据 / iTunesMetadata / isAppStoreVendable 任一命中即可
+    NSFileManager *manager = [NSFileManager defaultManager];
     NSString *receipt = [path stringByAppendingPathComponent:@"_MASReceipt/receipt"];
-    if ([[NSFileManager defaultManager] fileExistsAtPath:receipt]) return ADAppInstallTypeAppStore;
+    if (path.length && [manager fileExistsAtPath:receipt]) return ADAppInstallTypeAppStore;
+
+    NSString *metadata = [path stringByAppendingPathComponent:@"iTunesMetadata.plist"];
+    if (path.length && [manager fileExistsAtPath:metadata]) return ADAppInstallTypeAppStore;
+
+    if (self.appStoreVendable) return ADAppInstallTypeAppStore;
 
     // 其余用户应用视为巨魔/侧载
     return ADAppInstallTypeTrollStore;
