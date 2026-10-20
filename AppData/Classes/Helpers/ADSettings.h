@@ -14,6 +14,8 @@
 #define kAppearance                                         @"kAppearance"
 
 #define kCustomAppNames                                     @"CustomAppNames"
+#define kStoreSource                                        @"ADStoreSource"
+#define kUninstallKeepData                                  @"ADUninstallKeepData"
 
 // Notification
 #define kAppDataSwipeUpPreferencesChangedNotification       @"com.milkway.apppro.swipeup-preferences-changed"
@@ -30,6 +32,13 @@
 + (NSInteger)integerForKey:(NSString *)key;
 + (void)setObject:(id)object forKey:(NSString *)key;
 + (void)setInteger:(NSInteger)integer forKey:(NSString *)key;
++ (void)setBool:(BOOL)value forKey:(NSString *)key;
+
+#pragma mark - 降级接口 / 卸载方式
++ (NSInteger)storeSource;
++ (void)setStoreSource:(NSInteger)source;
++ (BOOL)uninstallKeepData;
++ (void)setUninstallKeepData:(BOOL)keepData;
 
 #pragma mark - Activation
 + (BOOL)swipeUpEnabled;

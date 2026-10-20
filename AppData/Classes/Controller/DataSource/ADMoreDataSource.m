@@ -62,7 +62,7 @@
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"TextCellIdentifier"];
             cell.backgroundColor = [UIColor clearColor];
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-            cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
+            cell.accessoryView = nil;
             cell.textLabel.font = [UIFont systemFontOfSize:14.5];
             cell.detailTextLabel.font = [UIFont systemFontOfSize:12.5];
         }
@@ -84,7 +84,7 @@
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"ExpandableTextCellIdentifier"];
             cell.backgroundColor = [UIColor clearColor];
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-            cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
+            cell.accessoryView = nil;
             cell.textLabel.font = [UIFont systemFontOfSize:14.5];
         }
         [ADAppearance applyStylesToCell:cell];

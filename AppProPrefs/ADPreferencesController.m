@@ -72,7 +72,7 @@
     switch (section) {
         case 0: return 1;   // 头部
         case 1: return 2;   // 激活方式
-        case 2: return 2;   // 行为：接口 / 卸载方式
+        case 2: return 1;   // 卸载方式
         case 3: return 1;   // 外观
         case 4: return 1;   // 使用说明
         case 5: return 2;   // 关于
@@ -102,17 +102,10 @@
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"BehaviorCellIdentifier"];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
-        if (indexPath.row == 0) {
-            cell.textLabel.text = @"降级接口";
-            [self applySymbol:@"network" toCell:cell];
-            NSInteger idx = [[NSUserDefaults standardUserDefaults] integerForKey:@"ADStoreSource"];
-            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][idx == 0 ? 0 : 1];
-        } else {
-            cell.textLabel.text = @"卸载方式";
-            [self applySymbol:@"trash.circle.fill" toCell:cell];
-            BOOL keep = [[NSUserDefaults standardUserDefaults] boolForKey:@"ADUninstallKeepData"];
-            cell.detailTextLabel.text = keep ? @"保留数据" : @"彻底删除";
-        }
+        cell.textLabel.text = @"卸载方式";
+        [self applySymbol:@"trash.circle.fill" toCell:cell];
+        BOOL keep = [ADSettings uninstallKeepData];
+        cell.detailTextLabel.text = keep ? @"保留数据" : @"彻底删除";
         return cell;
     } else if (indexPath.section == 3) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AppearanceCellIdentifier"];
@@ -156,7 +149,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     switch (section) {
         case 1: return @"激活方式";
-        case 2: return @"接口与卸载";
+        case 2: return @"卸载";
         case 5: return @"关于";
         default: return nil;
     }
@@ -164,16 +157,7 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     switch (section) {
-        case 1: return @"上滑手势：在应用图标上向上轻扫打开面板。\n\
-长按图标：系统菜单里有「App Pro」「清理所有缓存」「加入/移出 RootHide 黑名单」三项，状态实时更新。\n\
-角标：自定义或清除应用角标。\n\
-清除缓存：只删该应用 Caches 与 tmp。\n\
-清除数据：删 Library / Documents / tmp 并重置权限。\n\
-清理所有缓存：一键清理全部运行中 App 的缓存，环形进度显示，不用确认。\n\
-降级：读取版本历史（bilin / iosdump），可复制版本号与外部版本 ID；某个接口失败会自动切换并提示。\n\
-卸载：按「卸载方式」执行，默认彻底删除（含数据），TrollStore 应用同样可卸载。\n\
-RootHide 黑名单：写入 RootHideConfig.plist，jbroot 目录随机后缀会自动识别。\n\
-打开目录需要安装 Filza。";
+        case 1: return @"上滑图标打开面板；长按图标显示菜单。";
         default: return nil;
     }
 }
@@ -191,34 +175,19 @@ RootHide 黑名单：写入 RootHideConfig.plist，jbroot 目录随机后缀会�
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 2) {
         UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-        if (indexPath.row == 0) {
-            NSInteger current = [[NSUserDefaults standardUserDefaults] integerForKey:@"ADStoreSource"];
-            ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
-                                                                                                               title:@"降级接口"
-                                                                                                               items:@[@"bilin", @"iosdump"]
-                                                                                                              values:@[@"0", @"1"]
-                                                                                                        currentValue:[NSString stringWithFormat:@"%ld", (long)current]
-                                                                                                     popViewOnSelect:YES
-                                                                                                         changeBlock:^(NSString *value) {
-                [[ADStoreClient sharedInstance] selectSourceAtIndex:[value integerValue]];
-                cell.detailTextLabel.text = ([value integerValue] == 0) ? @"bilin" : @"iosdump";
-            }];
-            [self.navigationController pushViewController:listController animated:YES];
-        } else {
-            BOOL keep = [[NSUserDefaults standardUserDefaults] boolForKey:@"ADUninstallKeepData"];
-            ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
-                                                                                                               title:@"卸载方式"
-                                                                                                               items:@[@"彻底删除（含数据）", @"保留数据"]
-                                                                                                              values:@[@"0", @"1"]
-                                                                                                        currentValue:(keep ? @"1" : @"0")
-                                                                                                     popViewOnSelect:YES
-                                                                                                         changeBlock:^(NSString *value) {
-                [[NSUserDefaults standardUserDefaults] setBool:[value boolValue] forKey:@"ADUninstallKeepData"];
-                [[NSUserDefaults standardUserDefaults] synchronize];
-                cell.detailTextLabel.text = [value boolValue] ? @"保留数据" : @"彻底删除";
-            }];
-            [self.navigationController pushViewController:listController animated:YES];
-        }
+        BOOL keep = [ADSettings uninstallKeepData];
+        ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
+                                                                                                           title:@"卸载方式"
+                                                                                                           items:@[@"彻底删除（含数据）", @"保留数据"]
+                                                                                                          values:@[@"0", @"1"]
+                                                                                                    currentValue:(keep ? @"1" : @"0")
+                                                                                                 popViewOnSelect:YES
+                                                                                                     changeBlock:^(NSString *value) {
+            [ADSettings setUninstallKeepData:[value boolValue]];
+            cell.detailTextLabel.text = [value boolValue] ? @"保留数据" : @"彻底删除";
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
+        }];
+        [self.navigationController pushViewController:listController animated:YES];
         return;
     }
     if (indexPath.section == 3) {
@@ -257,15 +226,13 @@ RootHide 黑名单：写入 RootHideConfig.plist，jbroot 目录随机后缀会�
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return @"上滑手势：在应用图标上向上轻扫，打开 App Pro 面板。\n\
-长按图标：在系统长按菜单中显示 App Pro 入口。\n\
-轻点标识符可复制 Bundle ID，轻点名称可修改显示名。\n\
-角标：自定义或清除应用角标数字。\n\
-清除缓存：删除应用 Caches 与 tmp 目录，不动文稿。\n\
-清除数据：删除 Library / Documents / tmp 并重置权限。\n\
-降级：读取版本历史（bilin / iosdump），可复制版本号与外部版本 ID；接口可在本页切换，失败会自动换另一个接口。\n\
-卸载：按「卸载方式」执行，默认彻底删除（含数据），TrollStore 应用同样适用。\n\
-长按面板管理区还可清理全部运行中 App 的缓存。\n\
+    return @"上滑图标：打开面板。\n\
+长按图标：App Pro / 清理 app 缓存 / RootHide 黑名单，状态实时更新。\n\
+版本管理：查看历史版本，当前版本标绿；长按该按钮切换接口（bilin / iosdump），失败自动回退。\n\
+安装旧版需要 Apple 签名清单，这里提供版本信息与 ID 复制。\n\
+卸载方式：设置里选彻底删除（默认）或保留数据；TrollStore 应用同样可卸载。\n\
+清理 app 缓存：清理全部运行中 App 的 Caches 与 tmp，无确认、带环形进度。\n\
+RootHide 黑名单：写入 RootHideConfig.plist，jbroot 随机目录自动识别。\n\
 打开目录需要安装 Filza。";
 }
 

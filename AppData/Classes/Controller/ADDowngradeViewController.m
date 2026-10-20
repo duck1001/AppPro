@@ -84,28 +84,25 @@
 #pragma mark - Table
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 2;
+    return 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) return 3;
     if (self.loading) return 1;
     if (self.errorMessage.length) return 1;
     return self.versions.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    if (section == 0) return @"应用信息";
-    if (self.versions.count) return [NSString stringWithFormat:@"可用版本（%lu）", (unsigned long)self.versions.count];
-    return @"可用版本";
+    if (self.versions.count) return [NSString stringWithFormat:@"%@ · 共 %lu 个版本", self.appData.name ?: @"", (unsigned long)self.versions.count];
+    return self.appData.name ?: @"版本";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section != 1) return nil;
     NSString *source = [[ADStoreClient sharedInstance] sourceDisplayName];
     NSMutableArray *lines = [NSMutableArray array];
     if (self.noteMessage.length) [lines addObject:self.noteMessage];
-    [lines addObject:[NSString stringWithFormat:@"当前接口：%@，可在「设置 › App Pro」里切换", source]];
+    [lines addObject:[NSString stringWithFormat:@"接口：%@（长按面板的版本管理按钮可切换）", source]];
     return [lines componentsJoinedByString:@"\n"];
 }
 
@@ -117,20 +114,6 @@
     cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
     cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
     cell.detailTextLabel.numberOfLines = 1;
-
-    if (indexPath.section == 0) {
-        if (indexPath.row == 0) {
-            cell.textLabel.text = @"应用";
-            cell.detailTextLabel.text = self.appData.name ?: @"未知";
-        } else if (indexPath.row == 1) {
-            cell.textLabel.text = @"当前版本";
-            cell.detailTextLabel.text = self.appData.version ?: @"未知";
-        } else {
-            cell.textLabel.text = @"标识";
-            cell.detailTextLabel.text = self.appData.bundleIdentifier ?: @"未知";
-        }
-        return cell;
-    }
 
     if (self.loading) {
         cell.textLabel.text = @"正在获取版本列表…";
@@ -150,7 +133,9 @@
     }
 
     ADStoreVersion *v = self.versions[indexPath.row];
-    cell.textLabel.text = [NSString stringWithFormat:@"版本 %@", v.version];
+    BOOL isCurrent = [v.version isEqualToString:self.appData.version];
+    cell.textLabel.text = [NSString stringWithFormat:@"版本 %@%@", v.version, isCurrent ? @"（当前）" : @""];
+    cell.textLabel.textColor = isCurrent ? [UIColor systemGreenColor] : [UIColor labelColor];
     NSMutableArray *meta = [NSMutableArray array];
     if (v.externalID.length) [meta addObject:v.externalID];
     if (v.date.length) [meta addObject:v.date];
@@ -162,13 +147,12 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-    if (indexPath.section != 1) return;
     if (self.loading || self.errorMessage.length || indexPath.row >= (NSInteger)self.versions.count) return;
 
     ADStoreVersion *v = self.versions[indexPath.row];
-    NSString *message = [NSString stringWithFormat:@"版本：%@\n日期：%@\n外部版本 ID：%@\n\n安装旧版需要 Apple 签名清单，本工具只提供版本信息与复制。", v.version, v.date.length ? v.date : @"未知", v.externalID.length ? v.externalID : @"无"];
+    NSString *message = [NSString stringWithFormat:@"%@ · %@", v.date.length ? v.date : @"未知日期", v.externalID.length ? v.externalID : @"无 ID"];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"版本信息" message:message preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"复制外部版本 ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+    [alert addAction:[UIAlertAction actionWithTitle:@"复制版本 ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
         [[UIPasteboard generalPasteboard] setString:v.externalID.length ? v.externalID : (v.version ?: @"")];
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"打开 App Store" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {

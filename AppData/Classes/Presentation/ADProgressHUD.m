@@ -28,17 +28,17 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
 
-    CGFloat cardSide = 156.0;
+    CGFloat cardSide = 104.0;
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake(0, 0, cardSide, cardSide)];
     card.translatesAutoresizingMaskIntoConstraints = NO;
     card.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.78];
-    card.layer.cornerRadius = 26.0;
+    card.layer.cornerRadius = 20.0;
     card.layer.cornerCurve = kCACornerCurveContinuous;
     [self.view addSubview:card];
 
-    CGFloat ringSide = 76.0;
+    CGFloat ringSide = 48.0;
     UIBezierPath *ring = [UIBezierPath bezierPathWithArcCenter:CGPointMake(ringSide / 2, ringSide / 2)
-                                                        radius:ringSide / 2 - 4
+                                                        radius:ringSide / 2 - 3
                                                     startAngle:-M_PI_2
                                                       endAngle:M_PI * 1.5
                                                      clockwise:YES];
@@ -51,7 +51,7 @@
     self.trackLayer.path = ring.CGPath;
     self.trackLayer.fillColor = [UIColor clearColor].CGColor;
     self.trackLayer.strokeColor = [[UIColor whiteColor] colorWithAlphaComponent:0.22].CGColor;
-    self.trackLayer.lineWidth = 5.0;
+    self.trackLayer.lineWidth = 3.5;
     self.trackLayer.lineCap = kCALineCapRound;
     [ringContainer.layer addSublayer:self.trackLayer];
 
@@ -59,7 +59,7 @@
     self.progressLayer.path = ring.CGPath;
     self.progressLayer.fillColor = [UIColor clearColor].CGColor;
     self.progressLayer.strokeColor = [UIColor whiteColor].CGColor;
-    self.progressLayer.lineWidth = 5.0;
+    self.progressLayer.lineWidth = 3.5;
     self.progressLayer.lineCap = kCALineCapRound;
     self.progressLayer.strokeEnd = 0.0;
     [ringContainer.layer addSublayer:self.progressLayer];
@@ -67,7 +67,7 @@
     self.percentLabel = [[UILabel alloc] init];
     self.percentLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.percentLabel.text = @"0%";
-    self.percentLabel.font = [UIFont monospacedDigitSystemFontOfSize:16 weight:UIFontWeightSemibold];
+    self.percentLabel.font = [UIFont monospacedDigitSystemFontOfSize:10.5 weight:UIFontWeightSemibold];
     self.percentLabel.textColor = [UIColor whiteColor];
     self.percentLabel.textAlignment = NSTextAlignmentCenter;
     [ringContainer addSubview:self.percentLabel];
@@ -75,10 +75,12 @@
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
     self.titleLabel.text = self.hudTitle ?: @"正在清理";
-    self.titleLabel.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightMedium];
+    self.titleLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightMedium];
     self.titleLabel.textColor = [[UIColor whiteColor] colorWithAlphaComponent:0.9];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
-    self.titleLabel.numberOfLines = 2;
+    self.titleLabel.numberOfLines = 1;
+    self.titleLabel.adjustsFontSizeToFitWidth = YES;
+    self.titleLabel.minimumScaleFactor = 0.8;
     [card addSubview:self.titleLabel];
 
     [NSLayoutConstraint activateConstraints:@[
@@ -87,7 +89,7 @@
         [card.widthAnchor constraintEqualToConstant:cardSide],
         [card.heightAnchor constraintEqualToConstant:cardSide],
 
-        [ringContainer.topAnchor constraintEqualToAnchor:card.topAnchor constant:26],
+        [ringContainer.topAnchor constraintEqualToAnchor:card.topAnchor constant:16],
         [ringContainer.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
         [ringContainer.widthAnchor constraintEqualToConstant:ringSide],
         [ringContainer.heightAnchor constraintEqualToConstant:ringSide],
@@ -95,9 +97,9 @@
         [self.percentLabel.centerXAnchor constraintEqualToAnchor:ringContainer.centerXAnchor],
         [self.percentLabel.centerYAnchor constraintEqualToAnchor:ringContainer.centerYAnchor],
 
-        [self.titleLabel.topAnchor constraintEqualToAnchor:ringContainer.bottomAnchor constant:12],
-        [self.titleLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:10],
-        [self.titleLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-10],
+        [self.titleLabel.topAnchor constraintEqualToAnchor:ringContainer.bottomAnchor constant:7],
+        [self.titleLabel.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:6],
+        [self.titleLabel.trailingAnchor constraintEqualToAnchor:card.trailingAnchor constant:-6],
     ]];
 }
 

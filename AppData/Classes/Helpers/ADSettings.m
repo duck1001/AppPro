@@ -59,6 +59,28 @@
     return [[self.sharedInstance userDefaults] setObject:object forKey:key];
 }
 
++ (void)setBool:(BOOL)value forKey:(NSString *)key {
+    [[self.sharedInstance userDefaults] setBool:value forKey:key];
+    [[self.sharedInstance userDefaults] synchronize];
+}
+
++ (NSInteger)storeSource {
+    return [self integerForKey:kStoreSource];
+}
+
++ (void)setStoreSource:(NSInteger)source {
+    [self setInteger:source forKey:kStoreSource];
+    [[self.sharedInstance userDefaults] synchronize];
+}
+
++ (BOOL)uninstallKeepData {
+    return [self boolForKey:kUninstallKeepData];
+}
+
++ (void)setUninstallKeepData:(BOOL)keepData {
+    [self setBool:keepData forKey:kUninstallKeepData];
+}
+
 + (void)setInteger:(NSInteger)integer forKey:(NSString *)key {
     return [[self.sharedInstance userDefaults] setInteger:integer forKey:key];
 }

@@ -4,11 +4,10 @@
 //
 
 #import "ADStoreClient.h"
+#import "ADSettings.h"
 
 @implementation ADStoreVersion
 @end
-
-static NSString *const kADStoreSourceKey = @"ADStoreSource";
 
 @interface ADStoreClient ()
 @property (nonatomic, strong) NSURLSession *session;
@@ -30,12 +29,7 @@ static NSString *const kADStoreSourceKey = @"ADStoreSource";
         config.timeoutIntervalForResource = 30.0;
         config.HTTPAdditionalHeaders = @{@"User-Agent": @"AppPro/0.0.2 (iPhone; iOS)"};
         _session = [NSURLSession sessionWithConfiguration:config];
-        // 默认 bilin
-        if ([[NSUserDefaults standardUserDefaults] objectForKey:kADStoreSourceKey] == nil) {
-            _source = ADStoreSourceBilin;
-        } else {
-            _source = [[NSUserDefaults standardUserDefaults] integerForKey:kADStoreSourceKey];
-        }
+        _source = (ADStoreSource)[ADSettings storeSource];
     }
     return self;
 }
@@ -53,8 +47,7 @@ static NSString *const kADStoreSourceKey = @"ADStoreSource";
 - (void)selectSourceAtIndex:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)[self sourceDisplayNames].count) return;
     self.source = (ADStoreSource)index;
-    [[NSUserDefaults standardUserDefaults] setInteger:index forKey:kADStoreSourceKey];
-    [[NSUserDefaults standardUserDefaults] synchronize];
+    [ADSettings setStoreSource:index];
 }
 
 #pragma mark - Fetch（选中接口失败时自动回退另一个）

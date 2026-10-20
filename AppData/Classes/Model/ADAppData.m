@@ -204,71 +204,55 @@
 }
 
 - (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL))completion {
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSString *bundleID = self.bundleIdentifier;
         BOOL ok = NO;
 
-        // 1) 结束进程，避免卸载时文件被占用
-        int err = 0;
-        SBSApplicationTerminationAssertionRef assertion = SBSApplicationTerminationAssertionCreateWithError(NULL, bundleID, 2, &err);
-        if (assertion) {
-            [NSThread sleepForTimeInterval:0.35];
-            SBSApplicationTerminationAssertionInvalidate(assertion);
-        }
+        @try {
+            Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+            id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
 
-        Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
-        id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
-
-        if (keepData) {
-            // 保留数据：App Store 应用走 offload，数据容器保留
-            if (self.appStoreVendable && NSClassFromString(@"IXAppInstallCoordinator")) {
-                [NSClassFromString(@"IXAppInstallCoordinator") demoteAppToPlaceholderWithBundleID:bundleID forReason:1 waitForDeletion:YES completion:^{
-                }];
-                ok = YES;
-            }
-            // TrollStore / 非 App Store 应用：只删 .app 本体，数据容器原样保留
-            if (!ok && self.bundleURL.path.length) {
-                ok = [[NSFileManager defaultManager] removeItemAtURL:self.bundleURL error:nil];
-                SEL clearSel = NSSelectorFromString(@"_clearCachedApplications");
-                if (workspace && [workspace respondsToSelector:clearSel]) {
+            if (keepData) {
+                // 保留数据：App Store 应用走 offload
+                if (self.appStoreVendable && NSClassFromString(@"IXAppInstallCoordinator")) {
+                    [NSClassFromString(@"IXAppInstallCoordinator") demoteAppToPlaceholderWithBundleID:bundleID forReason:1 waitForDeletion:YES completion:^{
+                    }];
+                    ok = YES;
+                }
+                // TrollStore 应用：只移除 .app，数据容器保留
+                if (!ok && self.bundleURL.path.length) {
+                    ok = [[NSFileManager defaultManager] removeItemAtURL:self.bundleURL error:nil];
+                }
+            } else {
+                // 彻底删除：交给系统卸载（会同时清理数据容器）
+                SEL uninstallSel = @selector(uninstallApplication:withOptions:);
+                if (workspace && [workspace respondsToSelector:uninstallSel]) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-                    [workspace performSelector:clearSel];
+                    id result = [workspace performSelector:uninstallSel withObject:bundleID withObject:nil];
 #pragma clang diagnostic pop
-                }
-            }
-        } else {
-            // 彻底删除：卸载应用 + 数据容器
-            SEL uninstallSel = @selector(uninstallApplication:withOptions:);
-            if (workspace && [workspace respondsToSelector:uninstallSel]) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-                id result = [workspace performSelector:uninstallSel withObject:bundleID withObject:nil];
-#pragma clang diagnostic pop
-                if ([result respondsToSelector:@selector(boolValue)]) {
-                    ok = [result boolValue];
-                } else {
-                    ok = (result != nil);
-                }
-            }
-            if (!ok) {
-                void *handle = dlopen("/System/Library/PrivateFrameworks/MobileInstallation.framework/MobileInstallation", RTLD_LAZY);
-                if (handle) {
-                    typedef BOOL (*MIFunc)(CFStringRef, CFDictionaryRef, CFDictionaryRef *);
-                    MIFunc func = (MIFunc)dlsym(handle, "MobileInstallationUninstall");
-                    if (func) {
-                        CFDictionaryRef out = NULL;
-                        ok = func((__bridge CFStringRef)bundleID, (__bridge CFDictionaryRef)@{}, &out);
-                        if (out) CFRelease(out);
+                    if ([result respondsToSelector:@selector(boolValue)]) {
+                        ok = [result boolValue];
+                    } else {
+                        ok = (result != nil);
                     }
-                    dlclose(handle);
+                }
+                if (!ok) {
+                    void *handle = dlopen("/System/Library/PrivateFrameworks/MobileInstallation.framework/MobileInstallation", RTLD_LAZY);
+                    if (handle) {
+                        typedef BOOL (*MIFunc)(CFStringRef, CFDictionaryRef, CFDictionaryRef *);
+                        MIFunc func = (MIFunc)dlsym(handle, "MobileInstallationUninstall");
+                        if (func) {
+                            CFDictionaryRef out = NULL;
+                            ok = func((__bridge CFStringRef)bundleID, (__bridge CFDictionaryRef)@{}, &out);
+                            if (out) CFRelease(out);
+                        }
+                        dlclose(handle);
+                    }
                 }
             }
-            // 兜底：手工清掉安装包与数据容器（TrollStore 应用同样适用）
-            NSFileManager *fm = [NSFileManager defaultManager];
-            if (self.bundleURL.path.length) [fm removeItemAtURL:self.bundleURL error:nil];
-            if (self.dataContainerURL.path.length) [fm removeItemAtURL:self.dataContainerURL error:nil];
-            ok = YES;
+        } @catch (NSException *e) {
+            ok = NO;
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{

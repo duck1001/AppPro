@@ -30,4 +30,7 @@ typedef void(^ADActionBarBlock)(void);
 
 - (void)setItemEnabled:(BOOL)enabled atIndex:(NSInteger)index;
 
+/// 给某个按钮加长按动作（例如长按「版本管理」切换接口）
+- (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index;
+
 @end

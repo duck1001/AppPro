@@ -20,9 +20,10 @@
 @interface ADActionsBarView ()
 @property (nonatomic, strong) UIStackView *currentRow;
 @property (nonatomic, strong) NSMutableArray<ADActionButton *> *buttons;
+@property (nonatomic, strong) NSMutableArray *longPressHandlers;
 @end
 
-static const CGFloat kADRowHeight = 80.0;
+static const CGFloat kADRowHeight = 84.0;
 static const CGFloat kADRowSpacing = 8.0;
 
 
@@ -48,6 +49,7 @@ static const CGFloat kADRowSpacing = 8.0;
         self.spacing = kADRowSpacing;
         self.backgroundColor = [UIColor clearColor];
         self.buttons = [NSMutableArray array];
+        self.longPressHandlers = [NSMutableArray array];
         [self addRow];
     }
     return self;
@@ -107,7 +109,7 @@ static const CGFloat kADRowSpacing = 8.0;
     view.nameLabel.tag = 2;
     view.nameLabel.userInteractionEnabled = NO;
     view.nameLabel.textAlignment = NSTextAlignmentCenter;
-    view.nameLabel.font = [UIFont systemFontOfSize:9.5];
+    view.nameLabel.font = [UIFont systemFontOfSize:10.5];
     view.nameLabel.numberOfLines = 1;
     view.nameLabel.adjustsFontSizeToFitWidth = YES;
     view.nameLabel.minimumScaleFactor = 0.75;
@@ -124,7 +126,7 @@ static const CGFloat kADRowSpacing = 8.0;
         view.detailLabel.tag = 3;
         view.detailLabel.userInteractionEnabled = NO;
         view.detailLabel.textAlignment = NSTextAlignmentCenter;
-        view.detailLabel.font = [UIFont systemFontOfSize:8.5];
+        view.detailLabel.font = [UIFont systemFontOfSize:9];
         view.detailLabel.adjustsFontSizeToFitWidth = YES;
         view.detailLabel.minimumScaleFactor = 0.8;
         [view.detailLabel setText:detail];
@@ -138,8 +140,13 @@ static const CGFloat kADRowSpacing = 8.0;
         [view.nameLabel.bottomAnchor constraintLessThanOrEqualToAnchor:view.bottomAnchor constant:-6].active = YES;
     }
     
+    UILongPressGestureRecognizer *longPress = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(handleLongPress:)];
+    longPress.minimumPressDuration = 0.45;
+    [view addGestureRecognizer:longPress];
+
     [self.currentRow addArrangedSubview:view];
     [self.buttons addObject:view];
+    [self.longPressHandlers addObject:[NSNull null]];
 }
 
 - (void)setItemEnabled:(BOOL)enabled atIndex:(NSInteger)index {
@@ -218,6 +225,23 @@ static const CGFloat kADRowSpacing = 8.0;
     self.nameLabel.textColor = [ADAppearance.sharedInstance primaryTextColor];
     self.detailLabel.textColor = [ADAppearance.sharedInstance secondaryTextColor];
     self.actionImageView.tintColor = [ADAppearance.sharedInstance actionsBarIconTintColor];
+}
+
+
+- (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.longPressHandlers.count) return;
+    self.longPressHandlers[index] = handler ?: [NSNull null];
+}
+
+- (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    UIView *view = gesture.view;
+    NSInteger index = [(NSArray *)self.buttons indexOfObject:view];
+    if (index == NSNotFound || index >= (NSInteger)self.longPressHandlers.count) return;
+    id handler = self.longPressHandlers[index];
+    if (handler == [NSNull null]) return;
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    ((ADActionBarBlock)handler)();
 }
 
 @end
