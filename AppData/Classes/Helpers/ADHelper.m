@@ -309,7 +309,7 @@ extern char **environ;
 
     NSURL *appURL = [NSURL fileURLWithPath:appPath];
     // 覆盖安装：同 bundle id，保留数据容器；允许降级
-    NSDictionary *optionSets = @[
+    NSArray<NSDictionary *> *optionSets = @[
         @{@"ApplicationType": @"User", @"IsUserInitiated": @YES, @"AllowDowngrade": @YES},
         @{@"ApplicationType": @"User"},
         @{}
