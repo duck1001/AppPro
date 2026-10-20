@@ -70,10 +70,10 @@
         
         if ([self isContainersSection:indexPath.section]) {
             if (indexPath.row == 0) {
-                cell.textLabel.text = @"Bundle";
+                cell.textLabel.text = @"程序包";
                 cell.detailTextLabel.text = self.appData.bundleURL.path;
             } else if (indexPath.row == 1) {
-                cell.textLabel.text = @"Data";
+                cell.textLabel.text = @"数据目录";
                 cell.detailTextLabel.text = self.appData.dataContainerURL.path;
             }
         } else if ([self isAppGroupsSection:indexPath.section]) {
@@ -102,34 +102,34 @@
                 __weak ADActionsBarView *weakActionsBar = actionsBar;
                 
                 // Clear Badge
-                [actionsBar addItemWithTitle:@"Update\nBadge"
+                [actionsBar addItemWithTitle:@"角标管理"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData appBadgeCount]]
-                                       image:[ADHelper imageNamed:@"ClearBadge"]
+                                       image:[ADHelper actionImage:@"app.badge.fill" fallback:@"ClearBadge"]
                                      handler:^{
-                    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"Badges"
-                                                                                             message:[NSString stringWithFormat:@"Update or clear the app badges count"]
+                    UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"角标"
+                                                                                             message:[NSString stringWithFormat:@"更新或清除应用角标数字"]
                                                                                       preferredStyle:UIAlertControllerStyleAlert];
                     [alertController addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull textField) {
                         textField.text = [NSString stringWithFormat:@"%td",self.appData.appBadgeCount];
-                        textField.placeholder = @"Badge Count";
+                        textField.placeholder = @"角标数字";
                         textField.textAlignment = NSTextAlignmentCenter;
                         textField.enabled = NO;
                     }];
-                    [alertController addAction:[UIAlertAction actionWithTitle:@"Update" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+                    [alertController addAction:[UIAlertAction actionWithTitle:@"更新" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
                         UITextField *field = alertController.textFields.firstObject;
                         NSInteger count = [field.text integerValue];
                         [self.appData setAppBadgeCount:count];
-                        [weakActionsBar setDetail:@"Updated!" forItemAtIndex:0];
+                        [weakActionsBar setDetail:@"已更新" forItemAtIndex:0];
                         DISPATCH_AFTER(0.5, { [weakActionsBar setDetail:[NSString stringWithFormat:@"%td",count] forItemAtIndex:0]; });
                         if (self.dataViewController.dockDismissed && IS_IPAD) [ADDataViewController presentFloatingDockIfNeeded];
                     }]];
-                    [alertController addAction:[UIAlertAction actionWithTitle:@"Clear" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+                    [alertController addAction:[UIAlertAction actionWithTitle:@"清除" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
                         [self.appData setAppBadgeCount:0];
-                        [weakActionsBar setDetail:@"Cleared!" forItemAtIndex:0];
+                        [weakActionsBar setDetail:@"已清除" forItemAtIndex:0];
                         DISPATCH_AFTER(0.5, { [weakActionsBar setDetail:@"0" forItemAtIndex:0]; });
                         if (self.dataViewController.dockDismissed && IS_IPAD) [ADDataViewController presentFloatingDockIfNeeded];
                     }]];
-                    [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
+                    [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
                         if (self.dataViewController.dockDismissed && IS_IPAD) [ADDataViewController presentFloatingDockIfNeeded];
                     }]];
                     
@@ -147,17 +147,17 @@
                 }];
                 
                 // Clear Caches
-                [actionsBar addItemWithTitle:@"Clear\nCaches"
-                                detail:@"Loading..."
-                                 image:[ADHelper imageNamed:@"ClearCache"]
+                [actionsBar addItemWithTitle:@"清除缓存"
+                                detail:@"载入中..."
+                                 image:[ADHelper actionImage:@"trash.slash" fallback:@"ClearCache"]
                                      handler:^{
                     NSInteger itemIndex = 1;
                     [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
-                    [weakActionsBar setDetail:@"Clearing..." forItemAtIndex:itemIndex];
+                    [weakActionsBar setDetail:@"清除中..." forItemAtIndex:itemIndex];
                     DISPATCH_AFTER(0.5, {
                         [self.appData clearAppCachesWithCompletion:^{
                             [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
-                            [weakActionsBar setDetail:@"Cleared!" forItemAtIndex:itemIndex];
+                            [weakActionsBar setDetail:@"已清除" forItemAtIndex:itemIndex];
                             [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
                             DISPATCH_AFTER(0.5, {
                                 [self.appData getCachesDirectorySizeWithCompletion:^(NSString *formattedSize) {
@@ -169,19 +169,19 @@
                 }];
                 
                 // Clear App Data
-                [actionsBar addItemWithTitle:@"Clear App Data"
-                                      detail:@"Loading..."
-                                       image:[ADHelper imageNamed:@"ClearData"]
+                [actionsBar addItemWithTitle:@"清除数据"
+                                      detail:@"载入中..."
+                                       image:[ADHelper actionImage:@"clear.fill" fallback:@"ClearData"]
                                      handler:^{
                     if (self.appData.appStoreVendable) {
-                        [self showDestructiveConfirmationAlertWithTitle:@"Clear App Data" message:@"Clearing App data will only delete the app's \"Library\" and \"Documents\" folders inside Data bundle and not the App Groups." confirmTitle:@"Clear" confirmHandler:^{
+                        [self showDestructiveConfirmationAlertWithTitle:@"清除应用数据" message:@"将只删除数据容器内的 \"Library\" 和 \"Documents\" 文件夹，不影响 App Groups。" confirmTitle:@"清除" confirmHandler:^{
                             NSInteger itemIndex = 2;
                             [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
-                            [weakActionsBar setDetail:@"Clearing..." forItemAtIndex:itemIndex];
+                            [weakActionsBar setDetail:@"清除中..." forItemAtIndex:itemIndex];
                             DISPATCH_AFTER(0.5, {
                                 [self.appData resetDiskContentWithCompletion:^{
                                     [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
-                                    [weakActionsBar setDetail:@"Cleared!" forItemAtIndex:itemIndex];
+                                    [weakActionsBar setDetail:@"已清除" forItemAtIndex:itemIndex];
                                     [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
                                     DISPATCH_AFTER(0.5, {
                                         [self.appData getAppUsageDirectorySizeWithCompletion:^(NSString *formattedSize) {
@@ -195,15 +195,15 @@
                 }];
                 
                 // Reset Permissions
-                [actionsBar addItemWithTitle:@"Reset Permissions"
+                [actionsBar addItemWithTitle:@"重置权限"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count]
-                                       image:[ADHelper imageNamed:@"ResetPermissions"]
+                                       image:[ADHelper actionImage:@"hand.raised.slash" fallback:@"ResetPermissions"]
                                      handler:^{
                     if (self.appData.appStoreVendable) {
-                        [self showDestructiveConfirmationAlertWithTitle:@"Reset Permissions" message:@"This will clear all the app permissions to access your Contacts, Photos, Camera, etc.\nNext time you use the app it will ask you again to grant permissions." confirmTitle:@"Reset" confirmHandler:^{
+                        [self showDestructiveConfirmationAlertWithTitle:@"重置权限" message:@"将清除该应用的所有权限（通讯录、照片、相机等）。\n下次打开应用时会重新询问授权。" confirmTitle:@"重置" confirmHandler:^{
                             NSInteger itemIndex = 3;
                             [self.appData resetAllAppPermissions];
-                            [weakActionsBar setDetail:@"Reset!" forItemAtIndex:itemIndex];
+                            [weakActionsBar setDetail:@"已重置" forItemAtIndex:itemIndex];
                             [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
                             DISPATCH_AFTER(0.5, {
                                [weakActionsBar setDetail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count] forItemAtIndex:itemIndex];
@@ -213,12 +213,12 @@
                 }];
                 
                 // Offload App
-                [actionsBar addItemWithTitle:@"Offload\nApp"
+                [actionsBar addItemWithTitle:@"卸载\n应用"
                                       detail:nil
-                                       image:[ADHelper imageNamed:@"OffloadApp"]
+                                       image:[ADHelper actionImage:@"arrow.down.app" fallback:@"OffloadApp"]
                                      handler:^{
                     if (self.appData.appStoreVendable) {
-                        [self showDestructiveConfirmationAlertWithTitle:@"Offload App" message:@"This will free up storage used by the app, but keep its documents and data. Reinstalling the app will reinstate your data if the app is still available in the AppStore." confirmTitle:@"Offload" confirmHandler:^{
+                        [self showDestructiveConfirmationAlertWithTitle:@"卸载应用" message:@"将释放该应用占用的储存空间，但保留其文稿与数据。若应用仍在 App Store 上架，重新安装后会恢复数据。" confirmTitle:@"卸载" confirmHandler:^{
                             NSInteger itemIndex = 4;
                             [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
                             [self.appData offloadAppWithCompletion:^{
@@ -257,7 +257,7 @@
                 cell.backgroundColor = [UIColor clearColor];
             }
             cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
-            cell.textLabel.text = @"More Info";
+            cell.textLabel.text = @"更多信息";
             [ADAppearance applyStylesToCell:cell];
             return cell;
         }
@@ -288,11 +288,11 @@
 
 - (NSString *)titleForHeaderInSection:(NSInteger)section {
     if ([self isContainersSection:section]) {
-        return self.appData.isApplication ? @"Containers" : nil;
+        return self.appData.isApplication ? @"容器目录" : nil;
     } else if ([self isAppGroupsSection:section]) {
-        return !self.appData.appGroups || self.appData.appGroups.count == 0 ? nil : @"App Groups";
+        return !self.appData.appGroups || self.appData.appGroups.count == 0 ? nil : @"App Groups 分组";
     } else if ([self isManageSection:section]) {
-        return @"Manage";
+        return @"管理";
     }
     return nil;
 }
@@ -374,23 +374,23 @@
                                                                                             previewProvider:nil
                                                                                              actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
             NSMutableArray *actions = [NSMutableArray new];
-            [actions addObject:[UIAction actionWithTitle:@"Open in Filza" image:nil identifier:@"open-action" handler:^(__kindof UIAction * _Nonnull action) {
+            [actions addObject:[UIAction actionWithTitle:@"在 Filza 中打开" image:nil identifier:@"open-action" handler:^(__kindof UIAction * _Nonnull action) {
                 [self didSelectContainerOrAppGroupSectionAtIndexPath:indexPath];
             }]];
-            [actions addObject:[UIAction actionWithTitle:@"Copy Path" image:nil identifier:@"copy-action" handler:^(__kindof UIAction * _Nonnull action) {
+            [actions addObject:[UIAction actionWithTitle:@"复制路径" image:nil identifier:@"copy-action" handler:^(__kindof UIAction * _Nonnull action) {
                 UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
                 if (cell.detailTextLabel.text) [[UIPasteboard generalPasteboard] setString:cell.detailTextLabel.text];
             }]];
             if ([self isAppGroupsSection:indexPath.section]) {
-                [actions addObject:[UIAction actionWithTitle:@"Copy Identifier" image:nil identifier:@"copy-action" handler:^(__kindof UIAction * _Nonnull action) {
+                [actions addObject:[UIAction actionWithTitle:@"复制标识符" image:nil identifier:@"copy-action" handler:^(__kindof UIAction * _Nonnull action) {
                     UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
                     if (cell.textLabel.text) [[UIPasteboard generalPasteboard] setString:cell.textLabel.text];
                 }]];
             }
             NSString *title = @"";
             if ([self isContainersSection:indexPath.section]) {
-                if (indexPath.row == 0) title = @"Bundle";
-                else if (indexPath.row == 1) title = @"Data";
+                if (indexPath.row == 0) title = @"程序包";
+                else if (indexPath.row == 1) title = @"数据目录";
             } else if ([self isAppGroupsSection:indexPath.section]) {
                 title = @"App Group";
             }
@@ -428,7 +428,7 @@
     [alertController addAction:[UIAlertAction actionWithTitle:confirmTitle style:style handler:^(UIAlertAction * _Nonnull action) {
         if (confirmHandler) confirmHandler();
     }]];
-    [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self.dataViewController presentViewController:alertController animated:YES completion:nil];
 }
 

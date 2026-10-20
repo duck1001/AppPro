@@ -19,7 +19,10 @@
     dispatch_once(&p, ^{
         _sharedInstance = [[self alloc] init];
         // Create resources bundle
-        _sharedInstance.resoucesBundle = [NSBundle bundleWithPath:@"/Library/Application Support/AppData/Resources.bundle"];
+        NSString *jbroot = @"/";
+        if ([[NSFileManager defaultManager] fileExistsAtPath:@"/var/jb"]) jbroot = @"/var/jb";
+        NSString *resPath = [jbroot stringByAppendingPathComponent:@"Library/Application Support/AppData/Resources.bundle"];
+        _sharedInstance.resoucesBundle = [NSBundle bundleWithPath:resPath];
     });
     return _sharedInstance;
 }
@@ -41,8 +44,8 @@
         NSURL *ifileURL = [NSURL URLWithString:[@"ifile://file://" stringByAppendingString:path]];
         [[UIApplication sharedApplication] openURL:ifileURL options:@{} completionHandler:nil];
     } else {
-        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"App Pro" message:@"Install Filza app to open the selected directory" preferredStyle:UIAlertControllerStyleAlert];
-        [alertController addAction:[UIAlertAction actionWithTitle:@"Okay" style:UIAlertActionStyleDefault handler:nil]];
+        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"App Pro" message:@"需要安装 Filza 才能打开所选目录" preferredStyle:UIAlertControllerStyleAlert];
+        [alertController addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
         [controller presentViewController:alertController animated:YES completion:nil];
     }
 }
@@ -67,6 +70,26 @@
         [shortcutItem setIcon:iconImage];
     }
     return shortcutItem;
+}
+
+
+#pragma mark - SF Symbols
+
++ (UIImage *)sfSymbol:(NSString *)symbolName pointSize:(CGFloat)pointSize {
+    if (@available(iOS 13.0, *)) {
+        UIImageSymbolConfiguration *config = [UIImageSymbolConfiguration configurationWithPointSize:pointSize weight:UIImageSymbolWeightMedium];
+        UIImage *image = [UIImage systemImageNamed:symbolName withConfiguration:config];
+        if (image) return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
+    return nil;
+}
+
++ (UIImage *)actionImage:(NSString *)symbolName fallback:(NSString *)fallbackName {
+    UIImage *image = nil;
+    if (@available(iOS 13.0, *)) {
+        image = [self sfSymbol:symbolName pointSize:26.0];
+    }
+    return image ?: [self imageNamed:fallbackName];
 }
 
 @end
