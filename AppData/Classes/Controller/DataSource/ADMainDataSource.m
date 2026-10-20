@@ -108,7 +108,7 @@
                 // Clear Badge
                 [actionsBar addItemWithTitle:@"角标"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData appBadgeCount]]
-                                       image:[ADHelper actionImage:@"app.badge.fill" fallback:@"ClearBadge"]
+                                       image:[ADHelper imageNamed:@"CustomizeBadge"]
                                      handler:^{
                     UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"角标"
                                                                                              message:[NSString stringWithFormat:@"更新或清除应用角标数字"]
@@ -153,7 +153,7 @@
                 // Clear Caches
                 [actionsBar addItemWithTitle:@"清除缓存"
                                 detail:@"载入中..."
-                                 image:[ADHelper actionImage:@"trash.slash" fallback:@"ClearCache"]
+                                 image:[ADHelper imageNamed:@"ClearCache"]
                                      handler:^{
                     NSInteger itemIndex = 1;
                     [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
@@ -175,7 +175,7 @@
                 // Clear App Data
                 [actionsBar addItemWithTitle:@"清除数据"
                                       detail:@"载入中..."
-                                       image:[ADHelper actionImage:@"clear.fill" fallback:@"ClearData"]
+                                       image:[ADHelper imageNamed:@"ClearData"]
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"清除应用数据" message:@"删除 Library / Documents，不影响 App Groups。" confirmTitle:@"清除" confirmHandler:^{
@@ -201,7 +201,7 @@
                 // Reset Permissions
                 [actionsBar addItemWithTitle:@"重置权限"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count]
-                                       image:[ADHelper actionImage:@"hand.raised.slash" fallback:@"ResetPermissions"]
+                                       image:[ADHelper imageNamed:@"ResetPermissions"]
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"重置权限" message:@"清除该应用的全部权限。" confirmTitle:@"重置" confirmHandler:^{
@@ -219,7 +219,7 @@
                 // 版本管理
                 [actionsBar addItemWithTitle:@"版本管理"
                                       detail:self.appData.version
-                                       image:[ADHelper actionImage:@"arrow.down.circle" fallback:@"OffloadApp"]
+                                       image:[ADHelper imageNamed:@"DowngradeApp"]
                                      handler:^{
                     [self presentDowngradeList];
                 }];
@@ -229,7 +229,7 @@
                 BOOL removable = self.appData.isRemovable;
                 [actionsBar addItemWithTitle:@"卸载"
                                       detail:(removable ? (keepData ? @"保留数据" : @"含数据") : @"系统应用")
-                                       image:[ADHelper actionImage:(keepData ? @"arrow.down.app" : @"trash.fill") fallback:@"OffloadApp"]
+                                       image:[ADHelper imageNamed:@"DisableUninstall"]
                                      handler:^{
                     BOOL keep = [ADSettings uninstallKeepData];
                     [self confirmUninstallKeepingData:keep];

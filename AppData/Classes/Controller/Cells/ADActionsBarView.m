@@ -24,7 +24,7 @@
 @property (nonatomic, assign) NSInteger rowsCount;
 @end
 
-static const CGFloat kADRowHeight = 84.0;
+static const CGFloat kADRowHeight = 75.0;
 static const CGFloat kADRowSpacing = 6.0;
 
 

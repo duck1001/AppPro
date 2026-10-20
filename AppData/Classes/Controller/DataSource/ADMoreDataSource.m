@@ -72,10 +72,12 @@
             cell.detailTextLabel.text = [NSString stringWithFormat:@"%@",self.appData.internalVersion];
         } else if (indexPath.row == 1) {
             cell.textLabel.text = @"最低系统要求";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@",self.appData.minimumOSVersion];
+            NSString *minimum = [self.appData.minimumOSVersion isKindOfClass:[NSString class]] ? self.appData.minimumOSVersion : nil;
+            cell.detailTextLabel.text = minimum.length ? minimum : @"—";
         } else if (indexPath.row == 2) {
             cell.textLabel.text = @"平台构建版本";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@",self.appData.platformVersion];
+            NSString *platform = [self.appData.platformVersion isKindOfClass:[NSString class]] ? self.appData.platformVersion : nil;
+            cell.detailTextLabel.text = platform.length ? platform : @"—";
         }
         return cell;
     } else {
