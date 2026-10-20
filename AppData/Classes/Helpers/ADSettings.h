@@ -16,6 +16,7 @@
 #define kCustomAppNames                                     @"CustomAppNames"
 #define kShortcutClearCaches                                 @"ShortcutClearCaches"
 #define kShortcutRootHide                                    @"ShortcutRootHide"
+#define kIconTheme                                           @"ADIconTheme"
 #define kStoreSource                                        @"ADStoreSource"
 #define kUninstallKeepData                                  @"ADUninstallKeepData"
 
@@ -39,6 +40,8 @@
 #pragma mark - 降级接口 / 卸载方式
 + (NSInteger)storeSource;
 + (void)setStoreSource:(NSInteger)source;
++ (NSInteger)iconTheme;
++ (void)setIconTheme:(NSInteger)theme;
 + (BOOL)shortcutClearCachesEnabled;
 + (BOOL)shortcutRootHideEnabled;
 + (BOOL)uninstallKeepData;

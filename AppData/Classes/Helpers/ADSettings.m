@@ -39,6 +39,7 @@
     return @{
         kSwipeUpEnabled:            @(YES),
         kForceTouchMenuEnabled:     @(NO),
+        kIconTheme:                 @(0),
         kShortcutClearCaches:       @(YES),
         kShortcutRootHide:          @(YES),
         kAppearance:                @(ADAppearanceStyleDark)
@@ -75,6 +76,17 @@
 + (void)setStoreSource:(NSInteger)source {
     [self setInteger:source forKey:kStoreSource];
     [[self.sharedInstance userDefaults] synchronize];
+}
+
++ (NSInteger)iconTheme {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
+    return [defaults integerForKey:kIconTheme];
+}
+
++ (void)setIconTheme:(NSInteger)theme {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
+    [defaults setInteger:theme forKey:kIconTheme];
+    [defaults synchronize];
 }
 
 + (BOOL)shortcutClearCachesEnabled {

@@ -24,7 +24,7 @@
 @property (nonatomic, assign) NSInteger rowsCount;
 @end
 
-static const CGFloat kADRowHeight = 75.0;
+static const CGFloat kADRowHeight = 80.0;
 static const CGFloat kADRowSpacing = 6.0;
 
 
@@ -61,7 +61,7 @@ static const CGFloat kADRowSpacing = 6.0;
     row.axis = UILayoutConstraintAxisHorizontal;
     row.alignment = UIStackViewAlignmentFill;
     row.distribution = UIStackViewDistributionFillEqually;
-    row.spacing = 10;
+    row.spacing = 15;
     row.backgroundColor = [UIColor clearColor];
     [self addArrangedSubview:row];
     [row.heightAnchor constraintEqualToConstant:kADRowHeight].active = YES;

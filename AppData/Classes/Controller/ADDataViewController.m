@@ -231,7 +231,7 @@
     self.contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.contentView.translatesAutoresizingMaskIntoConstraints = NO;
     self.contentView.clipsToBounds = YES;
-    self.contentView.layer.cornerRadius = 15;
+    self.contentView.layer.cornerRadius = 22;
     self.contentView.layer.maskedCorners = kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner;
     [self.view addSubview:self.contentView];
     [self.contentView.topAnchor constraintEqualToAnchor:self.view.topAnchor].active = YES;

@@ -104,11 +104,20 @@
                 [actionsBar.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-4].active = YES;
 
                 __weak ADActionsBarView *weakActionsBar = actionsBar;
+
+                BOOL newIcons = ([ADSettings iconTheme] == 1);
+                UIImage *(^barIcon)(NSString *, NSString *) = ^UIImage *(NSString *symbol, NSString *file) {
+                    if (newIcons) {
+                        UIImage *image = [ADHelper bundleImageNamed:file];
+                        if (image) return image;
+                    }
+                    return [ADHelper actionImage:symbol fallback:file];
+                };
                 
                 // Clear Badge
                 [actionsBar addItemWithTitle:@"角标"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData appBadgeCount]]
-                                       image:[ADHelper actionImage:@"app.badge.fill" fallback:@"ClearBadge"]
+                                       image:barIcon(@"app.badge.fill", @"CustomizeBadge")
                                      handler:^{
                     UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"角标"
                                                                                              message:[NSString stringWithFormat:@"更新或清除应用角标数字"]
@@ -153,7 +162,7 @@
                 // Clear Caches
                 [actionsBar addItemWithTitle:@"清除缓存"
                                 detail:@"载入中..."
-                                 image:[ADHelper actionImage:@"trash.slash" fallback:@"ClearCache"]
+                                 image:barIcon(@"trash.slash", @"ClearCache")
                                      handler:^{
                     NSInteger itemIndex = 1;
                     [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
@@ -175,7 +184,7 @@
                 // Clear App Data
                 [actionsBar addItemWithTitle:@"清除数据"
                                       detail:@"载入中..."
-                                       image:[ADHelper actionImage:@"clear.fill" fallback:@"ClearData"]
+                                       image:barIcon(@"clear.fill", @"ClearData")
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"清除应用数据" message:@"删除 Library / Documents，不影响 App Groups。" confirmTitle:@"清除" confirmHandler:^{
@@ -201,7 +210,7 @@
                 // Reset Permissions
                 [actionsBar addItemWithTitle:@"重置权限"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count]
-                                       image:[ADHelper actionImage:@"hand.raised.slash" fallback:@"ResetPermissions"]
+                                       image:barIcon(@"hand.raised.slash", @"ResetPermissions")
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"重置权限" message:[self permissionsSummary] confirmTitle:@"重置" confirmHandler:^{
@@ -219,7 +228,7 @@
                 // 降级
                 [actionsBar addItemWithTitle:@"降级"
                                       detail:self.appData.version
-                                       image:[ADHelper actionImage:@"arrow.down.circle" fallback:@"OffloadApp"]
+                                       image:barIcon(@"arrow.down.circle", @"DowngradeApp")
                                      handler:^{
                     [self presentDowngradeList];
                 }];
@@ -234,7 +243,7 @@
                 BOOL removable = self.appData.isRemovable;
                 [actionsBar addItemWithTitle:@"卸载"
                                       detail:(removable ? (keepData ? @"保留数据" : @"含数据") : @"系统应用")
-                                       image:[ADHelper actionImage:(keepData ? @"arrow.down.app" : @"trash.fill") fallback:@"OffloadApp"]
+                                       image:barIcon(@"trash.fill", @"DisableUninstall")
                                      handler:^{
                     BOOL keep = [ADSettings uninstallKeepData];
                     [self confirmUninstallKeepingData:keep];
@@ -556,7 +565,7 @@
                 [hud updateText:[ADHelper formattedBytes:bytes]];
             } completion:^(NSInteger count, unsigned long long bytes) {
                 [hud updateProgress:1.0];
-                [hud updateText:[NSString stringWithFormat:@"%@ · %ld 个", [ADHelper formattedBytes:bytes], (long)count]];
+                [hud updateText:[ADHelper formattedBytes:bytes]];
                 [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     [hud dismissViewControllerAnimated:YES completion:nil];

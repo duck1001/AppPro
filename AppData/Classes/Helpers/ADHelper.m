@@ -40,6 +40,16 @@ extern char **environ;
 
 #pragma mark - Resources
 
++ (UIImage *)bundleImageNamed:(NSString *)imageName {
+    NSBundle *bundle = self.sharedInstance.resoucesBundle;
+    UIImage *image = [UIImage imageNamed:imageName inBundle:bundle compatibleWithTraitCollection:nil];
+    if (!image) {
+        NSString *path = [bundle pathForResource:imageName ofType:@"png"];
+        if (path.length) image = [UIImage imageWithContentsOfFile:path];
+    }
+    return [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+}
+
 + (UIImage *)imageNamed:(NSString *)imageName {
     return [UIImage imageNamed:imageName inBundle:ADHelper.sharedInstance.resoucesBundle];
 }
@@ -235,7 +245,7 @@ extern char **environ;
                 }
                 @synchronized (lock) {
                     done++;
-                    if (did) cleaned++;
+                    if (did && appBytes > 0) cleaned++;
                     bytes += appBytes;
                     NSInteger d = done, t = total;
                     unsigned long long b = bytes;

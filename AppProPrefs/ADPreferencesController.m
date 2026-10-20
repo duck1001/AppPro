@@ -73,7 +73,7 @@
         case 0: return 1;   // 头部
         case 1: return 4;   // 激活方式 / 长按菜单子项
         case 2: return 2;   // 降级接口 / 卸载方式
-        case 3: return 1;   // 外观
+        case 3: return 2;   // 外观
         case 4: return 1;   // 使用说明
         case 5: return 2;   // 关于
         default: return 0;
@@ -127,10 +127,16 @@
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"AppearanceCellIdentifier"];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        }
+        if (indexPath.row == 0) {
             cell.textLabel.text = @"外观";
             [self applySymbol:@"circle.lefthalf.filled" toCell:cell];
+            cell.detailTextLabel.text = [ADSettings titleForAppearanceStyle:[ADSettings integerForKey:kAppearance]];
+        } else {
+            cell.textLabel.text = @"图标主题";
+            [self applySymbol:@"square.grid.2x2.fill" toCell:cell];
+            cell.detailTextLabel.text = ([ADSettings iconTheme] == 1) ? @"New" : @"原生";
         }
-        cell.detailTextLabel.text = [ADSettings titleForAppearanceStyle:[ADSettings integerForKey:kAppearance]];
         return cell;
     } else if (indexPath.section == 4) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"InfoCellIdentifier"];
@@ -191,6 +197,25 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 3 && indexPath.row == 1) {
+        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+        NSInteger current = [ADSettings iconTheme];
+        ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
+                                                                                                           title:@"图标主题"
+                                                                                                           items:@[@"原生", @"New"]
+                                                                                                          values:@[@"0", @"1"]
+                                                                                                    currentValue:[NSString stringWithFormat:@"%ld", (long)current]
+                                                                                                 popViewOnSelect:YES
+                                                                                                     changeBlock:^(NSString *value) {
+            NSInteger index = [value integerValue];
+            [ADSettings setIconTheme:index];
+            cell.detailTextLabel.text = index == 1 ? @"New" : @"原生";
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
+        }];
+        [self.navigationController pushViewController:listController animated:YES];
+        return;
+    }
+
     if (indexPath.section == 5 && indexPath.row == 0) {
         NSURL *url = [NSURL URLWithString:@"https://qm.qq.com/q/oa0dRWJb34"];
         if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];

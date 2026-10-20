@@ -92,34 +92,6 @@
     }];
 }
 
-- (void)promptIPAURLForVersion:(NSString *)version {
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"安装 %@", version]
-                                                                   message:@"粘贴该版本的 .ipa 直链，下载后原地覆盖安装，数据保留。"
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addTextFieldWithConfigurationHandler:^(UITextField * _Nonnull field) {
-        field.placeholder = @"https://…/xxx.ipa";
-        NSString *paste = [UIPasteboard generalPasteboard].string;
-        if ([paste hasPrefix:@"http"]) field.text = paste;
-        field.keyboardType = UIKeyboardTypeURL;
-    }];
-    [alert addAction:[UIAlertAction actionWithTitle:@"下载并安装" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        NSString *text = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        NSURL *url = [NSURL URLWithString:text];
-        if (!url.scheme.length) {
-            [self presentSimpleAlert:@"链接无效" message:@"需要一个 http/https 的 .ipa 直链"];
-            return;
-        }
-        [self presentSimpleAlert:@"开始下载" message:@"下载完成后会自动覆盖安装，请保持网络。"];
-        [ADHelper downloadAndInstallIPAFromURL:url progress:nil completion:^(BOOL success, NSString *errorMessage) {
-            if (!success) {
-                [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"系统拒绝安装"];
-            }
-        }];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
 - (void)presentSimpleAlert:(NSString *)title message:(NSString *)message {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
@@ -311,19 +283,32 @@
         return;
     }
 
-    NSString *message = [NSString stringWithFormat:@"%@ · %@", v.date.length ? v.date : @"未知日期", v.externalID.length ? v.externalID : @"无 ID"];
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"版本 %@", v.version] message:message preferredStyle:UIAlertControllerStyleActionSheet];
-    [alert addAction:[UIAlertAction actionWithTitle:@"从链接安装此版本" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [self promptIPAURLForVersion:v.version];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"复制版本 ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [[UIPasteboard generalPasteboard] setString:v.externalID.length ? v.externalID : (v.version ?: @"")];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"打开 App Store" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-        [self.appData openInAppStore];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    // 3) 交给 App Store 客户端：带 externalVersionId 的购买请求
+    [self requestStoreVersion:v];
 }
 
+- (void)requestStoreVersion:(ADStoreVersion *)version {
+    NSString *itemID = [self.appData storeItemID];
+    if (!itemID.length || [itemID isEqualToString:@"0"]) {
+        [self presentSimpleAlert:@"无法降级" message:@"取不到 App Store ID"];
+        return;
+    }
+
+    NSString *externalID = version.externalID.length ? version.externalID : @"";
+    NSArray<NSString *> *candidates = @[
+        [NSString stringWithFormat:@"itms-apps://buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/buyProduct?id=%@&mt=8&externalVersionId=%@", itemID, externalID],
+        [NSString stringWithFormat:@"itms-services://?action=purchaseIntent&bundleId=%@&appAdamId=%@&externalVersionId=%@", self.appData.bundleIdentifier, itemID, externalID],
+        [NSString stringWithFormat:@"itms-apps://apps.apple.com/app/id%@", itemID]
+    ];
+
+    for (NSString *string in candidates) {
+        NSURL *url = [NSURL URLWithString:string];
+        if (!url) continue;
+        if ([[UIApplication sharedApplication] canOpenURL:url]) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return;
+        }
+    }
+    [self presentSimpleAlert:@"无法降级" message:@"系统不接受 App Store 请求"];
+}
 @end
