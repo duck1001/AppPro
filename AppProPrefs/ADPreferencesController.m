@@ -7,6 +7,7 @@
 
 #import "ADPreferencesController.h"
 #import "ADSettings.h"
+#import "ADStoreClient.h"
 
 #import "ADSwitchTableViewCell.h"
 #import "ADHeaderTableViewCell.h"
@@ -71,7 +72,7 @@
     switch (section) {
         case 0: return 1;   // 头部
         case 1: return 2;   // 激活方式
-        case 2: return 1;   // 卸载方式
+        case 2: return 2;   // 降级接口 / 卸载方式
         case 3: return 1;   // 外观
         case 4: return 1;   // 使用说明
         case 5: return 2;   // 关于
@@ -101,10 +102,17 @@
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"BehaviorCellIdentifier"];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
-        cell.textLabel.text = @"卸载方式";
-        [self applySymbol:@"trash.circle.fill" toCell:cell];
-        BOOL keep = [ADSettings uninstallKeepData];
-        cell.detailTextLabel.text = keep ? @"保留数据" : @"彻底删除";
+        if (indexPath.row == 0) {
+            cell.textLabel.text = @"降级接口";
+            [self applySymbol:@"network" toCell:cell];
+            ADStoreSource source = (ADStoreSource)[ADSettings storeSource];
+            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][source == ADStoreSourceIosDump ? 1 : 0];
+        } else {
+            cell.textLabel.text = @"卸载方式";
+            [self applySymbol:@"trash.circle.fill" toCell:cell];
+            BOOL keep = [ADSettings uninstallKeepData];
+            cell.detailTextLabel.text = keep ? @"保留数据" : @"彻底删除";
+        }
         return cell;
     } else if (indexPath.section == 3) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AppearanceCellIdentifier"];
@@ -148,7 +156,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     switch (section) {
         case 1: return @"激活方式";
-        case 2: return @"卸载";
+        case 2: return @"接口与卸载";
         case 5: return @"关于";
         default: return nil;
     }
@@ -172,6 +180,25 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 2 && indexPath.row == 0) {
+        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+        NSInteger current = [ADSettings storeSource];
+        ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
+                                                                                                           title:@"降级接口"
+                                                                                                           items:@[@"bilin", @"iosdump"]
+                                                                                                          values:@[@"0", @"1"]
+                                                                                                    currentValue:[NSString stringWithFormat:@"%ld", (long)current]
+                                                                                                 popViewOnSelect:YES
+                                                                                                     changeBlock:^(NSString *value) {
+            NSInteger index = [value integerValue];
+            [[ADStoreClient sharedInstance] selectSourceAtIndex:index];
+            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][index == 1 ? 1 : 0];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
+        }];
+        [self.navigationController pushViewController:listController animated:YES];
+        return;
+    }
+
     if (indexPath.section == 2) {
         UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
         BOOL keep = [ADSettings uninstallKeepData];
@@ -227,7 +254,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     return @"上滑图标：打开面板。\n\
 长按图标：App Pro / 清理 app 缓存 / RootHide 黑名单，状态实时更新。\n\
-版本管理：查看历史版本，当前版本标绿；长按该按钮切换接口（bilin / iosdump），失败自动回退。\n\
+版本管理：查看历史版本，当前版本标绿；接口在设置里切换（bilin / iosdump），失败自动回退。\n\
 安装旧版需要 Apple 签名清单，这里提供版本信息与 ID 复制。\n\
 卸载方式：设置里选彻底删除（默认）或保留数据；TrollStore 应用同样可卸载。\n\
 清理 app 缓存：清理全部运行中 App 的 Caches 与 tmp，无确认、带环形进度。\n\

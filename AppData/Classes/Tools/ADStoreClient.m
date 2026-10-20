@@ -6,11 +6,14 @@
 #import "ADStoreClient.h"
 #import "ADSettings.h"
 
+#import <stdlib.h>
+
 @implementation ADStoreVersion
 @end
 
 @interface ADStoreClient ()
 @property (nonatomic, strong) NSURLSession *session;
+@property (nonatomic, copy) NSString *usedSourceName;
 @end
 
 @implementation ADStoreClient
@@ -32,14 +35,20 @@
         config.timeoutIntervalForResource = 25;
         config.HTTPAdditionalHeaders = @{@"User-Agent": @"AppPro/1.0"};
         _session = [NSURLSession sessionWithConfiguration:config];
-        _source = (ADStoreSource)[ADSettings storeSource];
     }
     return self;
 }
 
+- (ADStoreSource)source {
+    return (ADStoreSource)[ADSettings storeSource];
+}
+
 - (void)setSource:(ADStoreSource)source {
-    _source = source;
     [ADSettings setStoreSource:(NSInteger)source];
+}
+
+- (NSString *)lastUsedSourceName {
+    return self.usedSourceName.length ? self.usedSourceName : self.sourceDisplayName;
 }
 
 - (NSString *)sourceDisplayName {
@@ -70,19 +79,20 @@
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
                           itemID:(NSString *)itemID
                       completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
-    unsigned long long trackID = 0;
-    if (itemID.length) {
-        trackID = strtoull(itemID.UTF8String, NULL, 10);
-    }
-    if (trackID == 0) {
-        if (completion) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion(@[], @"该应用不在 App Store，无版本记录");
-            });
-        }
+    unsigned long long trackID = itemID.length ? strtoull(itemID.UTF8String, NULL, 10) : 0;
+    if ([self isValidTrackID:trackID]) {
+        [self fetchVersionsFromSource:self.source trackID:trackID fallback:YES completion:completion];
         return;
     }
-    [self fetchVersionsFromSource:self.source trackID:trackID fallback:YES completion:completion];
+
+    // 本机取不到 trackId（侧载/巨魔/系统代理异常）时，用 iTunes 查询兜底
+    [self resolveTrackIDForBundleID:bundleID completion:^(unsigned long long resolved) {
+        if (![self isValidTrackID:resolved]) {
+            if (completion) completion(@[], @"取不到 App Store ID，无法查询版本");
+            return;
+        }
+        [self fetchVersionsFromSource:self.source trackID:resolved fallback:YES completion:completion];
+    }];
 }
 
 - (void)fetchVersionsFromSource:(ADStoreSource)source
@@ -121,8 +131,8 @@
 
         dispatch_async(dispatch_get_main_queue(), ^{
             if (versions.count) {
-                // 回退成功时记住可用接口
-                if (source != self.source) self.source = source;
+                // 只记录本次实际使用的接口，不改用户设置
+                self.usedSourceName = (source == ADStoreSourceIosDump ? @"iosdump" : @"bilin");
                 if (completion) completion(versions, nil);
                 return;
             }
@@ -140,6 +150,49 @@
             } else if (completion) {
                 completion(@[], failure.length ? failure : @"无历史版本");
             }
+        });
+    }];
+    [task resume];
+}
+
+- (BOOL)isValidTrackID:(unsigned long long)trackID {
+    // iosdump 侧要求 ^[0-9]{5,12}$
+    return trackID >= 10000ULL && trackID <= 999999999999ULL;
+}
+
+- (void)resolveTrackIDForBundleID:(NSString *)bundleID completion:(void (^)(unsigned long long))completion {
+    static NSMutableDictionary<NSString *, NSNumber *> *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ cache = [NSMutableDictionary dictionary]; });
+
+    if (!bundleID.length) {
+        if (completion) completion(0);
+        return;
+    }
+    if (cache[bundleID]) {
+        if (completion) completion(cache[bundleID].unsignedLongLongValue);
+        return;
+    }
+
+    NSString *encoded = [bundleID stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+    NSString *string = [NSString stringWithFormat:@"https://itunes.apple.com/lookup?bundleId=%@&country=cn", encoded ?: bundleID];
+    NSURLSessionDataTask *task = [self.session dataTaskWithURL:[NSURL URLWithString:string] completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        unsigned long long trackID = 0;
+        if (data.length) {
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+            if ([json isKindOfClass:[NSDictionary class]]) {
+                NSArray *results = json[@"results"];
+                if ([results isKindOfClass:[NSArray class]] && results.count) {
+                    id row = results.firstObject;
+                    if ([row isKindOfClass:[NSDictionary class]]) {
+                        trackID = [row[@"trackId"] unsignedLongLongValue];
+                    }
+                }
+            }
+        }
+        if (trackID) cache[bundleID] = @(trackID);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(trackID);
         });
     }];
     [task resume];

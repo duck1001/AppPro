@@ -90,10 +90,10 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    NSString *source = [[ADStoreClient sharedInstance] sourceDisplayName];
+    NSString *source = [[ADStoreClient sharedInstance] lastUsedSourceName];
     NSMutableArray *lines = [NSMutableArray array];
     if (self.noteMessage.length) [lines addObject:self.noteMessage];
-    [lines addObject:[NSString stringWithFormat:@"接口：%@（长按面板的版本管理按钮可切换）", source]];
+    [lines addObject:[NSString stringWithFormat:@"数据来自 %@", source]];
     return [lines componentsJoinedByString:@"\n"];
 }
 

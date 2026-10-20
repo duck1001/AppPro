@@ -65,7 +65,9 @@
 }
 
 + (NSInteger)storeSource {
-    return [self integerForKey:kStoreSource];
+    // 设置面板与 SpringBoard 是两个进程，这里每次取新实例，避免读到旧缓存
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
+    return [defaults integerForKey:kStoreSource];
 }
 
 + (void)setStoreSource:(NSInteger)source {
@@ -74,7 +76,8 @@
 }
 
 + (BOOL)uninstallKeepData {
-    return [self boolForKey:kUninstallKeepData];
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
+    return [defaults boolForKey:kUninstallKeepData];
 }
 
 + (void)setUninstallKeepData:(BOOL)keepData {

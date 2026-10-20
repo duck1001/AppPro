@@ -26,6 +26,9 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 @property (nonatomic, assign) ADStoreSource source;
 
 - (NSString *)sourceDisplayName;
+
+/// 最近一次实际返回数据的接口名（自动回退后与设置里的值可能不同）
+@property (nonatomic, copy, readonly) NSString *lastUsedSourceName;
 - (NSArray <NSString *> *)sourceDisplayNames;
 - (void)selectSourceAtIndex:(NSInteger)index;
 

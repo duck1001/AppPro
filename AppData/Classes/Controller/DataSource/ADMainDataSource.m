@@ -224,11 +224,6 @@
                     [self presentDowngradeList];
                 }];
 
-                // 长按「版本管理」切换降级接口，切换后主屏幕菜单与按钮同步
-                [actionsBar setLongPressHandler:^{
-                    [self presentSourcePicker];
-                } forItemAtIndex:4];
-
                 // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除；系统应用不可删
                 BOOL keepData = [ADSettings uninstallKeepData];
                 BOOL removable = self.appData.isRemovable;
@@ -417,30 +412,15 @@
                 [actions addObject:blacklistAction];
             }
 
-            // 3) 降级（子菜单切换接口）
-            NSArray<NSString *> *sourceNames = [[ADStoreClient sharedInstance] sourceDisplayNames];
-            NSInteger current = [ADStoreClient sharedInstance].source;
-            NSMutableArray<UIAction *> *sourceActions = [NSMutableArray new];
-            for (NSInteger i = 0; i < (NSInteger)sourceNames.count; i++) {
-                NSString *title = sourceNames[i];
-                if (i == current) title = [title stringByAppendingString:@" ✓"];
-                UIAction *action = [UIAction actionWithTitle:title
-                                                      image:nil
-                                                 identifier:nil
-                                                    handler:^(__kindof UIAction * _Nonnull a) {
-                    [[ADStoreClient sharedInstance] selectSourceAtIndex:i];
-                    [self presentDowngradeList];
-                }];
-                [sourceActions addObject:action];
-            }
+            // 3) 版本管理（接口在设置里，菜单只负责打开列表）
             UIImage *downgradeIcon = [ADHelper sfSymbol:@"arrow.down.circle" pointSize:20];
-            UIMenu *downgradeMenu = nil;
-            if (@available(iOS 15.0, *)) {
-                downgradeMenu = [UIMenu menuWithTitle:@"降级版本" image:downgradeIcon identifier:nil options:0 children:sourceActions];
-            } else {
-                downgradeMenu = [UIMenu menuWithTitle:@"降级版本" children:sourceActions];
-            }
-            [actions addObject:downgradeMenu];
+            UIAction *versionAction = [UIAction actionWithTitle:@"版本管理"
+                                                          image:downgradeIcon
+                                                     identifier:nil
+                                                        handler:^(__kindof UIAction * _Nonnull a) {
+                [self presentDowngradeList];
+            }];
+            [actions addObject:versionAction];
 
             // 4) 彻底删除（系统应用不提供）
             if (self.appData.isRemovable) {
@@ -521,30 +501,6 @@
 }
 
 #pragma mark - 降级
-
-- (void)presentSourcePicker {
-    ADStoreClient *client = [ADStoreClient sharedInstance];
-    NSString *current = [client sourceDisplayName];
-    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"接口" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
-    for (NSInteger i = 0; i < [client sourceDisplayNames].count; i++) {
-        NSString *name = [client sourceDisplayNames][i];
-        NSString *title = [name isEqualToString:current] ? [NSString stringWithFormat:@"%@ ✓", name] : name;
-        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-            [client selectSourceAtIndex:i];
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
-            [self reloadVisibleCell];
-        }]];
-    }
-    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    sheet.popoverPresentationController.sourceView = self.dataViewController.view;
-    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.dataViewController.view.bounds), CGRectGetMidY(self.dataViewController.view.bounds), 1, 1);
-    [self.dataViewController presentViewController:sheet animated:YES completion:nil];
-}
-
-- (void)reloadVisibleCell {
-    // 版本管理按钮的副标题跟随当前接口刷新
-    [self.dataViewController.tableView reloadData];
-}
 
 - (void)presentDowngradeList {
     ADDowngradeViewController *controller = [[ADDowngradeViewController alloc] initWithAppData:self.appData];

@@ -8,6 +8,7 @@
 #import "ADAppData.h"
 
 #import <unistd.h>
+#import <stdlib.h>
 #import "NRFileManager.h"
 #import "ADTCC.h"
 #import "ADTerminator.h"
@@ -226,14 +227,37 @@
     [[UIApplication sharedApplication] openURL:[NSURL URLWithString:appStoreLink] options:@{} completionHandler:nil];
 }
 
-- (NSString *)storeItemID {
-    if ([self.appProxy respondsToSelector:@selector(itemID)]) {
-        typedef unsigned long long (*ADItemIDFn)(id, SEL);
-        ADItemIDFn function = (ADItemIDFn)[self.appProxy methodForSelector:@selector(itemID)];
-        if (function) {
-            unsigned long long itemID = function(self.appProxy, @selector(itemID));
-            if (itemID && itemID < 100000000000ULL) return [NSString stringWithFormat:@"%llu", itemID];
+- (unsigned long long)proxyItemID {
+    for (NSString *key in @[@"itemID", @"storeItemIdentifier", @"applicationItemID", @"itemIdentifier"]) {
+        @try {
+            id value = [self.appProxy valueForKey:key];
+            if ([value isKindOfClass:[NSNumber class]]) return [value unsignedLongLongValue];
+            if ([value isKindOfClass:[NSString class]]) return strtoull([value UTF8String], NULL, 10);
+        } @catch (NSException *exception) {
         }
+    }
+    return 0;
+}
+
+- (NSString *)storeItemID {
+    unsigned long long itemID = 0;
+
+    // 1) App Store 安装的 App 里一定有 iTunesMetadata.plist
+    if (self.bundleURL.path.length) {
+        NSString *metadataPath = [self.bundleURL.path stringByAppendingPathComponent:@"iTunesMetadata.plist"];
+        NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:metadataPath];
+        if ([metadata isKindOfClass:[NSDictionary class]]) {
+            itemID = [[metadata objectForKey:@"itemId"] unsignedLongLongValue];
+            if (!itemID) itemID = [[metadata objectForKey:@"itemID"] unsignedLongLongValue];
+        }
+    }
+
+    // 2) LSApplicationProxy
+    if (!itemID) itemID = [self proxyItemID];
+
+    // App Store trackId 长度 5~12 位
+    if (itemID >= 10000ULL && itemID <= 999999999999ULL) {
+        return [NSString stringWithFormat:@"%llu", itemID];
     }
     return @"0";
 }
