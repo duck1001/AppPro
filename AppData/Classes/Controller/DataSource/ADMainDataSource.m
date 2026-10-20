@@ -229,15 +229,19 @@
                     [self presentSourcePicker];
                 } forItemAtIndex:4];
 
-                // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除
+                // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除；系统应用不可删
                 BOOL keepData = [ADSettings uninstallKeepData];
+                BOOL removable = self.appData.isRemovable;
                 [actionsBar addItemWithTitle:@"卸载"
-                                      detail:(keepData ? @"保留数据" : @"含数据")
+                                      detail:(removable ? (keepData ? @"保留数据" : @"含数据") : @"系统应用")
                                        image:[ADHelper actionImage:(keepData ? @"arrow.down.app" : @"trash.fill") fallback:@"OffloadApp"]
                                      handler:^{
                     BOOL keep = [ADSettings uninstallKeepData];
-                    [self performUninstallKeepingData:keep];
+                    [self confirmUninstallKeepingData:keep];
                 }];
+                if (!removable) {
+                    [actionsBar setItemEnabled:NO atIndex:5];
+                }
 
                 // Set Cache Size
                 [actionsBar showLoadingIndicatorForItemAtIndex:1];
@@ -438,16 +442,18 @@
             }
             [actions addObject:downgradeMenu];
 
-            // 4) 彻底删除
-            UIImage *trashIcon = [ADHelper sfSymbol:@"trash.fill" pointSize:20];
-            UIAction *deleteAction = [UIAction actionWithTitle:@"彻底删除应用"
-                                                         image:trashIcon
-                                                    identifier:nil
-                                                       handler:^(__kindof UIAction * _Nonnull a) {
-                [self performUninstallKeepingData:NO];
-            }];
-            deleteAction.attributes = UIMenuElementAttributesDestructive;
-            [actions addObject:deleteAction];
+            // 4) 彻底删除（系统应用不提供）
+            if (self.appData.isRemovable) {
+                UIImage *trashIcon = [ADHelper sfSymbol:@"trash.fill" pointSize:20];
+                UIAction *deleteAction = [UIAction actionWithTitle:@"彻底删除应用"
+                                                             image:trashIcon
+                                                        identifier:nil
+                                                           handler:^(__kindof UIAction * _Nonnull a) {
+                    [self confirmUninstallKeepingData:NO];
+                }];
+                deleteAction.attributes = UIMenuElementAttributesDestructive;
+                [actions addObject:deleteAction];
+            }
 
             return [UIMenu menuWithTitle:@"管理" children:actions];
         }];
@@ -581,6 +587,19 @@
 }
 
 #pragma mark - 卸载 / 删除
+
+- (void)confirmUninstallKeepingData:(BOOL)keepData {
+    NSString *name = self.appData.name ?: @"该应用";
+    NSString *message = keepData ? @"删除应用本体，数据保留。" : @"应用和数据一并删除。";
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"删除「%@」？", name]
+                                                                   message:message
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+        [self performUninstallKeepingData:keepData];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self.dataViewController presentViewController:alert animated:YES completion:nil];
+}
 
 - (void)performUninstallKeepingData:(BOOL)keepData {
     [self.appData uninstallAppKeepingData:keepData completion:^(BOOL success) {

@@ -13,6 +13,12 @@
 + (ADAppDataGroup *)groupWithIdentifier:(NSString *)identifier url:(NSURL *)url;
 @end
 
+typedef NS_ENUM(NSInteger, ADAppInstallType) {
+    ADAppInstallTypeSystem = 0,     // 系统原生应用，不可删除
+    ADAppInstallTypeAppStore = 1,   // App Store 安装
+    ADAppInstallTypeTrollStore = 2, // 巨魔 / 侧载安装
+};
+
 @interface ADAppData : NSObject
 
 @property (nonatomic, strong) SBIconView *iconView;
@@ -24,6 +30,12 @@
 @property (nonatomic, strong) NSString *bundleIdentifier;
 
 @property (nonatomic, assign) BOOL appStoreVendable;
+
+/// 安装来源：系统 / App Store / 巨魔
+@property (nonatomic, assign, readonly) ADAppInstallType installType;
+@property (nonatomic, strong, readonly) NSString *installTypeName;
+/// 系统应用不允许删除
+@property (nonatomic, assign, readonly) BOOL isRemovable;
 
 @property (nonatomic, strong) NSURL *bundleURL;
 @property (nonatomic, strong) NSURL *dataContainerURL;

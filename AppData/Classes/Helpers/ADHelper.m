@@ -269,13 +269,19 @@
 + (BOOL)rootHideAvailable {
     Class managerClass = NSClassFromString(@"ADRoothideManager");
     id manager = [managerClass respondsToSelector:@selector(sharedInstance)] ? [managerClass performSelector:@selector(sharedInstance)] : nil;
-    return manager ? (BOOL)[manager performSelector:@selector(isAvailable)] : NO;
+    if (!manager) return NO;
+    typedef BOOL (*ADBoolFn)(id, SEL);
+    ADBoolFn function = (ADBoolFn)[manager methodForSelector:@selector(isAvailable)];
+    return function ? function(manager, @selector(isAvailable)) : NO;
 }
 
 + (BOOL)isBlacklisted:(NSString *)bundleID {
     Class managerClass = NSClassFromString(@"ADRoothideManager");
     id manager = [managerClass respondsToSelector:@selector(sharedInstance)] ? [managerClass performSelector:@selector(sharedInstance)] : nil;
-    return manager ? (BOOL)[manager performSelector:@selector(isAppBlacklisted:) withObject:bundleID] : NO;
+    if (!manager) return NO;
+    typedef BOOL (*ADBoolArgFn)(id, SEL, NSString *);
+    ADBoolArgFn function = (ADBoolArgFn)[manager methodForSelector:@selector(isAppBlacklisted:)];
+    return function ? function(manager, @selector(isAppBlacklisted:), bundleID) : NO;
 }
 
 + (NSArray *)applicationShortcutItems {

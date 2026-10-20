@@ -180,6 +180,41 @@
     }
 }
 
+#pragma mark - Install Type
+
+- (ADAppInstallType)installType {
+    NSString *path = self.bundleURL.path.length ? self.bundleURL.path : @"";
+    if (!path.length && [self.appProxy respondsToSelector:@selector(bundleURL)]) {
+        NSURL *proxyURL = [self.appProxy performSelector:@selector(bundleURL)];
+        if ([proxyURL isKindOfClass:[NSURL class]]) path = proxyURL.path ?: @"";
+    }
+
+    // 系统应用：/System 或 /Applications 下（roothide 的 /var/jb/Applications 也算系统位）
+    for (NSString *prefix in @[@"/System/", @"/Applications/", @"/var/jb/Applications/"]) {
+        if ([path hasPrefix:prefix]) return ADAppInstallTypeSystem;
+    }
+
+    // _MASReceipt 是 App Store 收据
+    NSString *receipt = [path stringByAppendingPathComponent:@"_MASReceipt/receipt"];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:receipt]) return ADAppInstallTypeAppStore;
+    if (self.appStoreVendable) return ADAppInstallTypeAppStore;
+
+    // 其余用户应用视为巨魔/侧载
+    return ADAppInstallTypeTrollStore;
+}
+
+- (NSString *)installTypeName {
+    switch (self.installType) {
+        case ADAppInstallTypeSystem: return @"系统应用";
+        case ADAppInstallTypeAppStore: return @"App Store";
+        default: return @"TrollStore";
+    }
+}
+
+- (BOOL)isRemovable {
+    return self.installType != ADAppInstallTypeSystem;
+}
+
 #pragma mark - AppStore
 
 - (BOOL)hasAppStoreApp {
@@ -193,8 +228,12 @@
 
 - (NSString *)storeItemID {
     if ([self.appProxy respondsToSelector:@selector(itemID)]) {
-        unsigned long long itemID = (unsigned long long)[self.appProxy performSelector:@selector(itemID)];
-        if (itemID) return [NSString stringWithFormat:@"%llu", itemID];
+        typedef unsigned long long (*ADItemIDFn)(id, SEL);
+        ADItemIDFn function = (ADItemIDFn)[self.appProxy methodForSelector:@selector(itemID)];
+        if (function) {
+            unsigned long long itemID = function(self.appProxy, @selector(itemID));
+            if (itemID && itemID < 100000000000ULL) return [NSString stringWithFormat:@"%llu", itemID];
+        }
     }
     return @"0";
 }
@@ -208,19 +247,26 @@
 - (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL))completion {
     NSString *bundleID = self.bundleIdentifier;
     NSURL *bundleURL = self.bundleURL;
-    BOOL vendable = self.appStoreVendable;
+    ADAppInstallType type = self.installType;
 
     dispatch_async(dispatch_get_main_queue(), ^{
         BOOL ok = NO;
+
+        // 系统应用直接拒绝
+        if (type == ADAppInstallTypeSystem) {
+            if (completion) completion(NO);
+            return;
+        }
+
         @try {
+            Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+            id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
+            SEL uninstallSel = @selector(uninstallApplication:withOptions:);
+            BOOL supportsUninstall = workspace && [workspace respondsToSelector:uninstallSel];
+
             if (keepData) {
-                // 1) 可写（TrollStore 安装）：只移除 .app，数据容器原样保留
-                BOOL writable = bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0;
-                if (writable) {
-                    ok = [[NSFileManager defaultManager] removeItemAtURL:bundleURL error:NULL];
-                }
-                // 2) App Store 应用：下架为占位符（等同“卸载 App”保留数据）
-                if (!ok && vendable) {
+                if (type == ADAppInstallTypeAppStore) {
+                    // App Store 应用：下架为占位符，数据保留
                     Class coordinator = NSClassFromString(@"IXAppInstallCoordinator");
                     SEL demote = NSSelectorFromString(@"demoteAppToPlaceholderWithBundleID:forReason:waitForDeletion:completion:");
                     if (coordinator && [coordinator respondsToSelector:demote]) {
@@ -233,18 +279,35 @@
                             ok = YES;
                         }
                     }
+                } else {
+                    // 巨魔/侧载：bundle 可写，直接移除 .app，数据容器不动
+                    if (bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0) {
+                        ok = [[NSFileManager defaultManager] removeItemAtURL:bundleURL error:NULL];
+                    } else if (supportsUninstall) {
+                        typedef BOOL (*ADUninstallFn)(id, SEL, NSString *, NSDictionary *);
+                        ADUninstallFn function = (ADUninstallFn)[workspace methodForSelector:uninstallSel];
+                        // 部分系统版本支持 KEEP_DATA 选项
+                        NSDictionary *options = @{@"ApplicationType": @"User", @"KeepData": @YES};
+                        if (function) ok = function(workspace, uninstallSel, bundleID, options);
+                    }
                 }
             } else {
                 // 彻底删除：系统卸载，数据容器一并清掉
-                Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
-                id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
-                SEL uninstallSel = @selector(uninstallApplication:withOptions:);
-                if (workspace && [workspace respondsToSelector:uninstallSel]) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-                    id result = [workspace performSelector:uninstallSel withObject:bundleID withObject:nil];
-#pragma clang diagnostic pop
-                    ok = [result respondsToSelector:@selector(boolValue)] ? [result boolValue] : (result != nil);
+                if (supportsUninstall) {
+                    // 该方法返回 BOOL，不能用 performSelector（会被当成对象 retain，必崩）
+                    typedef BOOL (*ADUninstallFn)(id, SEL, NSString *, NSDictionary *);
+                    ADUninstallFn function = (ADUninstallFn)[workspace methodForSelector:uninstallSel];
+                    if (function) ok = function(workspace, uninstallSel, bundleID, nil);
+                }
+                // 巨魔应用系统卸载失败时，退回到直接删 bundle + 数据容器
+                if (!ok && type == ADAppInstallTypeTrollStore) {
+                    NSFileManager *manager = [NSFileManager defaultManager];
+                    if (bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0) {
+                        ok = [manager removeItemAtURL:bundleURL error:NULL];
+                    }
+                    if (ok && self.dataContainerURL.path.length) {
+                        [manager removeItemAtURL:self.dataContainerURL error:NULL];
+                    }
                 }
             }
         } @catch (NSException *exception) {
