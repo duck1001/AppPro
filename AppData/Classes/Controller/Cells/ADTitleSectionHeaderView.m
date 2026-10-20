@@ -1,15 +1,19 @@
 //
-//  ADExpandableSectionHeaderView.m
+//  ADTitleSectionHeaderView.m
 //  AppData
 //
 //  Created by Fouad Raheb on 7/19/20.
+//  Copyright © 2020 Fouad Raheb. All rights reserved.
 //
 
 #import "ADTitleSectionHeaderView.h"
+#import "ADAppearance.h"
+#import "ADHelper.h"
 
 @interface ADTitleSectionHeaderView ()
 @property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UIButton *backButton;
+@property (nonatomic, strong) UIView *backContainer;
+@property (nonatomic, strong) UIImageView *backImageView;
 
 @property (nonatomic, strong) NSLayoutConstraint *titleLabelHeightConstraint;
 @property (nonatomic, strong) NSLayoutConstraint *titleLabelTopConstraint;
@@ -34,62 +38,78 @@
 }
 
 - (void)initialize {
-    UITapGestureRecognizer *gestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapHeaderView:)];
-    gestureRecognizer.numberOfTapsRequired = 1;
-    [self addGestureRecognizer:gestureRecognizer];
-    
-    UIImage *chevron = [ADHelper sfSymbol:@"chevron.left" pointSize:15];
-    if (!chevron) {
-        UIImage *source = [ADHelper imageNamed:@"ChevronLeft"] ?: [ADHelper imageNamed:@"ChevronDown"];
-        chevron = source ? [[self makeThumbnailOfSize:CGSizeMake(10, 18) ofImage:source] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate] : nil;
-    }
-    self.backButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    [self.backButton setImage:chevron forState:UIControlStateNormal];
-    self.backButton.tintColor = [ADAppearance.sharedInstance tableHeaderTextColor];
-    [self.backButton addTarget:self action:@selector(didTapBackButton:) forControlEvents:UIControlEventTouchUpInside];
-    [self addSubview:self.backButton];
-    self.backButton.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.backButton.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:6].active = YES;
-    [self.backButton.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor].active = YES;
-    [self.backButton.widthAnchor constraintEqualToConstant:44].active = YES;
-    [self.backButton.heightAnchor constraintEqualToConstant:38].active = YES;
-    
+    if (self.titleLabel) return;
+
+    UIImage *image = [[self.class chevronImage] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    self.backContainer = [[UIView alloc] init];
+    self.backContainer.backgroundColor = [UIColor clearColor];
+    self.backContainer.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.contentView addSubview:self.backContainer];
+
+    self.backImageView = [[UIImageView alloc] initWithImage:image];
+    self.backImageView.contentMode = UIViewContentModeCenter;
+    self.backImageView.userInteractionEnabled = NO;
+    self.backImageView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.backContainer addSubview:self.backImageView];
+    [self.backImageView.centerXAnchor constraintEqualToAnchor:self.backContainer.centerXAnchor].active = YES;
+    [self.backImageView.centerYAnchor constraintEqualToAnchor:self.backContainer.centerYAnchor].active = YES;
+    [self.backImageView.widthAnchor constraintEqualToConstant:16].active = YES;
+    [self.backImageView.heightAnchor constraintEqualToConstant:20].active = YES;
+
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapBackButton:)];
+    [self.backContainer addGestureRecognizer:tap];
+
+    [self.backContainer.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:4].active = YES;
+    [self.backContainer.centerYAnchor constraintEqualToAnchor:self.contentView.centerYAnchor].active = YES;
+    [self.backContainer.widthAnchor constraintEqualToConstant:44].active = YES;
+    [self.backContainer.heightAnchor constraintEqualToConstant:38].active = YES;
+
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
-    [self addSubview:self.titleLabel];
+    self.titleLabel.numberOfLines = 1;
+    [self.contentView addSubview:self.titleLabel];
     self.titleLabel.translatesAutoresizingMaskIntoConstraints = NO;
+
     self.titleLabelTopConstraint = [self.titleLabel.topAnchor constraintEqualToAnchor:self.contentView.topAnchor constant:1.33];
     self.titleLabelTopConstraint.active = YES;
     self.titleLabelHeightConstraint = [self.titleLabel.heightAnchor constraintEqualToConstant:18];
     self.titleLabelHeightConstraint.active = YES;
-    [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:16].active = YES;
-    [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-16].active = YES;
+    [self.titleLabel.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor constant:44].active = YES;
+    [self.titleLabel.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor constant:-44].active = YES;
+
+    [self configureHeaderWithTitle:nil];
 }
 
-- (UIImage *)makeThumbnailOfSize:(CGSize)size ofImage:(UIImage *)image {
-    UIGraphicsBeginImageContextWithOptions(size, NO, UIScreen.mainScreen.scale);
-    [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
-    UIImage *newThumbnail = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return newThumbnail;
++ (UIImage *)chevronImage {
+    static UIImage *image = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        UIImage *source = [ADHelper imageNamed:@"ChevronLeft"] ?: [ADHelper imageNamed:@"ChevronDown"];
+        if (source) {
+            UIGraphicsBeginImageContextWithOptions(CGSizeMake(12, 20), NO, UIScreen.mainScreen.scale);
+            [source drawInRect:CGRectMake(0, 0, 12, 20)];
+            image = [UIGraphicsGetImageFromCurrentImageContext() imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+            UIGraphicsEndImageContext();
+        }
+        if (!image) {
+            // 兜底用 SF Symbol
+            if (@available(iOS 13.0, *)) {
+                image = [UIImage systemImageNamed:@"chevron.left"];
+            }
+        }
+    });
+    return image;
 }
 
-- (void)didTapHeaderView:(UITapGestureRecognizer *)gesture {
-    if (!self.backButton.hidden && self.delegate) {
-        [self.delegate titleSectionHeaderViewDidTapBackButton];
-    }
-}
-
-- (void)didTapBackButton:(UIButton *)sender {
+- (void)didTapBackButton:(UITapGestureRecognizer *)gesture {
     if (self.delegate) {
         [self.delegate titleSectionHeaderViewDidTapBackButton];
     }
 }
 
 - (void)configureHeaderWithTitle:(NSString *)title {
-    self.backButton.hidden = YES;
+    self.backContainer.hidden = YES;
     self.titleLabel.text = title;
     self.titleLabel.textAlignment = NSTextAlignmentNatural;
     self.titleLabelTopConstraint.constant = 1.33;
@@ -97,7 +117,7 @@
 }
 
 - (void)configureBackHeaderWithTitle:(NSString *)title {
-    self.backButton.hidden = NO;
+    self.backContainer.hidden = NO;
     self.titleLabel.text = title;
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabelTopConstraint.constant = 0;
@@ -106,9 +126,9 @@
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    
+
     self.titleLabel.textColor = [ADAppearance.sharedInstance tableHeaderTextColor];
-    self.backButton.tintColor = self.titleLabel.textColor;
+    self.backImageView.tintColor = self.titleLabel.textColor;
 }
 
 @end

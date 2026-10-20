@@ -111,6 +111,9 @@
                 NSString *bundleID = [app respondsToSelector:@selector(bundleIdentifier)] ? [app valueForKey:@"bundleIdentifier"] : nil;
                 if (![bundleID isKindOfClass:[NSString class]] || bundleID.length == 0) continue;
 
+                // 只处理用户安装的 App（App Store / 巨魔），系统应用与守护进程一律跳过
+                if ([bundleID hasPrefix:@"com.apple."] || [bundleID hasPrefix:@"com.opa334."]) continue;
+
                 // 拿不到运行状态时按运行中处理：清缓存本身无副作用
                 BOOL running = YES;
                 if ([app respondsToSelector:NSSelectorFromString(@"isRunning")]) {
@@ -123,7 +126,14 @@
                     ? [proxyClass performSelector:@selector(applicationProxyForIdentifier:) withObject:bundleID]
                     : nil;
                 NSURL *container = [proxy respondsToSelector:@selector(dataContainerURL)] ? [proxy valueForKey:@"dataContainerURL"] : nil;
-                if ([container isKindOfClass:[NSURL class]]) [items addObject:container];
+                if (![container isKindOfClass:[NSURL class]]) continue;
+
+                // 系统应用本体在 /System 或 /Applications 下，容器不参与清理
+                NSURL *bundleURL = [proxy respondsToSelector:@selector(bundleURL)] ? [proxy valueForKey:@"bundleURL"] : nil;
+                NSString *bundlePath = [bundleURL isKindOfClass:[NSURL class]] ? bundleURL.path : @"";
+                if ([bundlePath hasPrefix:@"/System/"] || [bundlePath hasPrefix:@"/Applications/"] || [bundlePath hasPrefix:@"/var/jb/Applications/"]) continue;
+
+                [items addObject:container];
             }
         }
     }

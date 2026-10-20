@@ -70,6 +70,12 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 - (void)openInAppStore;
 - (NSString *)storeItemID;
 
+/// 购买该 App 的 Apple ID（来自 iTunesMetadata，可能为 nil）
+- (NSString *)purchaseAccount;
+
+/// 当前 App Store 登录账号（来自 com.apple.AppStore 偏好，可能为 nil）
++ (NSString *)currentStoreAccount;
+
 #pragma mark - Uninstall
 
 /// 卸载应用

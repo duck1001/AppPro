@@ -262,6 +262,26 @@
     return @"0";
 }
 
+- (NSString *)purchaseAccount {
+    if (!self.bundleURL.path.length) return nil;
+    NSString *path = [self.bundleURL.path stringByAppendingPathComponent:@"iTunesMetadata.plist"];
+    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:path];
+    if (![metadata isKindOfClass:[NSDictionary class]]) return nil;
+    id info = metadata[@"com.apple.iTunesStore.downloadInfo"];
+    id accountInfo = [info isKindOfClass:[NSDictionary class]] ? info[@"accountInfo"] : nil;
+    id appleID = [accountInfo isKindOfClass:[NSDictionary class]] ? accountInfo[@"AppleID"] : nil;
+    return [appleID isKindOfClass:[NSString class]] ? appleID : nil;
+}
+
++ (NSString *)currentStoreAccount {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.apple.AppStore"];
+    for (NSString *key in @[@"AppleID", @"StoreAccountAppleID"]) {
+        NSString *value = [defaults stringForKey:key];
+        if (value.length) return value;
+    }
+    return nil;
+}
+
 #pragma mark - Uninstall
 
 - (void)deleteAppWithCompletion:(void (^)(BOOL))completion {

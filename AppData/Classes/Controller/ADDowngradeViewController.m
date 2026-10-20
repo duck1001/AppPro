@@ -65,6 +65,38 @@
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+- (void)updateAccountBanner {
+    NSString *purchase = [self.appData purchaseAccount];
+    NSString *current = [ADAppData currentStoreAccount];
+    if (!purchase.length || !current.length || [purchase isEqualToString:current]) {
+        self.tableView.tableHeaderView = nil;
+        return;
+    }
+
+    UIView *banner = [[UIView alloc] initWithFrame:CGRectMake(0, 0, UIScreen.mainScreen.bounds.size.width, 64)];
+    banner.backgroundColor = [UIColor tertiarySystemGroupedBackgroundColor];
+
+    UILabel *label = [[UILabel alloc] init];
+    label.numberOfLines = 2;
+    label.font = [UIFont systemFontOfSize:12.5];
+    label.textColor = [UIColor secondaryLabelColor];
+    label.text = [NSString stringWithFormat:@"该 App 由 %@ 购买，当前账号 %@。切换账号后才能安装旧版，点此打开 App Store。", purchase, current];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    [banner addSubview:label];
+    [label.leadingAnchor constraintEqualToAnchor:banner.leadingAnchor constant:20].active = YES;
+    [label.trailingAnchor constraintEqualToAnchor:banner.trailingAnchor constant:-20].active = YES;
+    [label.centerYAnchor constraintEqualToAnchor:banner.centerYAnchor].active = YES;
+
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(openStoreAccount)];
+    [banner addGestureRecognizer:tap];
+    self.tableView.tableHeaderView = banner;
+}
+
+- (void)openStoreAccount {
+    NSURL *url = [NSURL URLWithString:@"itms-apps://apps.apple.com/account"];
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+}
+
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.tableView.rowHeight = 54;
@@ -79,6 +111,7 @@
     self.refreshControl = refresh;
 
     [self reloadLocalIPAs];
+    [self updateAccountBanner];
     [self reload];
 }
 
