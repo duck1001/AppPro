@@ -104,7 +104,7 @@
                 __weak ADActionsBarView *weakActionsBar = actionsBar;
                 
                 // Clear Badge
-                [actionsBar addItemWithTitle:@"角标管理"
+                [actionsBar addItemWithTitle:@"角标"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData appBadgeCount]]
                                        image:[ADHelper actionImage:@"app.badge.fill" fallback:@"ClearBadge"]
                                      handler:^{
@@ -214,9 +214,6 @@
                     }
                 }];
                 
-                // 第二行：降级 / 保留数据卸载 / 彻底删除
-                [actionsBar addRow];
-
                 // 降级
                 [actionsBar addItemWithTitle:@"降级"
                                       detail:[ADStoreClient sharedInstance].sourceDisplayName
@@ -226,15 +223,15 @@
                 }];
 
                 // 卸载（保留数据）
-                [actionsBar addItemWithTitle:@"卸载\n保留数据"
-                                      detail:nil
+                [actionsBar addItemWithTitle:@"卸载"
+                                      detail:@"保留数据"
                                        image:[ADHelper actionImage:@"arrow.down.app" fallback:@"OffloadApp"]
                                      handler:^{
                     [self confirmUninstallKeepingData:YES];
                 }];
 
                 // 彻底删除（含数据）
-                [actionsBar addItemWithTitle:@"彻底删除"
+                [actionsBar addItemWithTitle:@"删除"
                                       detail:@"含数据"
                                        image:[ADHelper actionImage:@"trash.fill" fallback:@"ClearData"]
                                      handler:^{
@@ -308,7 +305,7 @@
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if ([self isManageSection:indexPath.section]) {
         if (indexPath.row == 0) {
-            return [ADActionsBarView heightForRows:2] + 8;
+            return [ADActionsBarView heightForRows:1] + 10;
         }
         return 45;
     }
