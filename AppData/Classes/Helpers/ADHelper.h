@@ -29,6 +29,11 @@
 /// 读取 .ipa 里 Payload/*.app/Info.plist（只解出这一个文件，很快）
 + (NSDictionary *)infoPlistForIPAAtPath:(NSString *)path;
 
+/// 下载 IPA 后原地覆盖安装
++ (void)downloadAndInstallIPAFromURL:(NSURL *)url
+                            progress:(void (^)(double progress))progress
+                          completion:(void (^)(BOOL success, NSString *errorMessage))completion;
+
 + (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL success, NSString *errorMessage))completion;
 
 + (NSString *)formattedBytes:(unsigned long long)bytes;

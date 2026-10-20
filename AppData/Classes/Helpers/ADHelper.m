@@ -6,6 +6,7 @@
 //
 
 #import "ADHelper.h"
+#import "ADZipArchive.h"
 
 #import <spawn.h>
 #import <sys/wait.h>
@@ -268,19 +269,13 @@ extern char **environ;
 }
 
 + (NSDictionary *)infoPlistForIPAAtPath:(NSString *)path {
-    NSString *unzip = [self unzipPath];
-    if (!unzip || !path.length) return nil;
-
+    if (!path.length) return nil;
     NSString *workDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProMeta"];
     NSFileManager *manager = [NSFileManager defaultManager];
     [manager removeItemAtPath:workDir error:nil];
     [manager createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
 
-    pid_t pid = 0;
-    const char *argv[] = {unzip.UTF8String, "-q", "-o", path.UTF8String, "Payload/*.app/Info.plist", "-d", workDir.UTF8String, NULL};
-    if (posix_spawn(&pid, unzip.UTF8String, NULL, NULL, (char *const *)argv, environ) != 0) return nil;
-    int waitStatus = 0;
-    waitpid(pid, &waitStatus, 0);
+    [ADZipArchive extractArchiveAtPath:path toDirectory:workDir matchingName:@"Info.plist" error:nil];
 
     NSString *payload = [workDir stringByAppendingPathComponent:@"Payload"];
     for (NSString *item in [manager contentsOfDirectoryAtPath:payload error:nil]) {
@@ -296,6 +291,40 @@ extern char **environ;
     return nil;
 }
 
++ (BOOL)installAppBundleAtPath:(NSString *)appPath error:(NSString **)errorMessage {
+    Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+    id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
+    SEL installSel = @selector(installApplication:withOptions:);
+    if (!workspace || ![workspace respondsToSelector:installSel]) {
+        if (errorMessage) *errorMessage = @"系统不支持安装接口";
+        return NO;
+    }
+
+    typedef BOOL (*ADInstallFn)(id, SEL, NSURL *, NSDictionary *);
+    ADInstallFn function = (ADInstallFn)[workspace methodForSelector:installSel];
+    if (!function) {
+        if (errorMessage) *errorMessage = @"安装接口不可用";
+        return NO;
+    }
+
+    NSURL *appURL = [NSURL fileURLWithPath:appPath];
+    // 覆盖安装：同 bundle id，保留数据容器；允许降级
+    NSDictionary *optionSets = @[
+        @{@"ApplicationType": @"User", @"IsUserInitiated": @YES, @"AllowDowngrade": @YES},
+        @{@"ApplicationType": @"User"},
+        @{}
+    ];
+    for (NSDictionary *options in optionSets) {
+        @try {
+            if (function(workspace, installSel, appURL, options)) return YES;
+        } @catch (NSException *exception) {
+            NSLog(@"[AppPro] install threw: %@", exception);
+        }
+    }
+    if (errorMessage) *errorMessage = @"installd 拒绝安装";
+    return NO;
+}
+
 + (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL, NSString *))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         void (^finish)(BOOL, NSString *) = ^(BOOL ok, NSString *message) {
@@ -304,53 +333,93 @@ extern char **environ;
             });
         };
 
-        NSString *unzip = [self unzipPath];
-        if (!unzip) {
-            finish(NO, @"缺少 unzip，无法解包 IPA");
+        if (!path.length) {
+            finish(NO, @"IPA 路径无效");
             return;
         }
 
         NSString *workDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProIPA"];
-        [[NSFileManager defaultManager] removeItemAtPath:workDir error:nil];
-        [[NSFileManager defaultManager] createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
+        NSFileManager *manager = [NSFileManager defaultManager];
+        [manager removeItemAtPath:workDir error:nil];
+        [manager createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
 
-        pid_t pid = 0;
-        const char *argv[] = {unzip.UTF8String, "-q", "-o", path.UTF8String, "-d", workDir.UTF8String, NULL};
-        int status = posix_spawn(&pid, unzip.UTF8String, NULL, NULL, (char *const *)argv, environ);
-        if (status != 0) {
-            finish(NO, @"解包失败");
-            return;
-        }
-        int waitStatus = 0;
-        waitpid(pid, &waitStatus, 0);
+        NSError *unzipError = nil;
+        [ADZipArchive extractArchiveAtPath:path toDirectory:workDir error:&unzipError];
 
         NSString *payload = [workDir stringByAppendingPathComponent:@"Payload"];
-        NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:payload error:nil];
         NSString *appPath = nil;
-        for (NSString *item in items) {
+        for (NSString *item in [manager contentsOfDirectoryAtPath:payload error:nil]) {
             if ([[item pathExtension].lowercaseString isEqualToString:@"app"]) {
                 appPath = [payload stringByAppendingPathComponent:item];
                 break;
             }
         }
         if (!appPath) {
-            finish(NO, @"IPA 结构异常");
+            finish(NO, unzipError.localizedDescription.length ? unzipError.localizedDescription : @"IPA 结构异常");
             return;
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
-            id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
-            SEL installSel = @selector(installApplication:withOptions:);
-            BOOL ok = NO;
-            if (workspace && [workspace respondsToSelector:installSel]) {
-                typedef BOOL (*ADInstallFn)(id, SEL, NSURL *, NSDictionary *);
-                ADInstallFn function = (ADInstallFn)[workspace methodForSelector:installSel];
-                if (function) ok = function(workspace, installSel, [NSURL fileURLWithPath:appPath], nil);
-            }
-            if (completion) completion(ok, ok ? nil : @"installd 拒绝安装");
+            NSString *reason = nil;
+            BOOL ok = [self installAppBundleAtPath:appPath error:&reason];
+            if (completion) completion(ok, reason);
         });
     });
+}
+
++ (void)downloadAndInstallIPAFromURL:(NSURL *)url
+                            progress:(void (^)(double))progress
+                          completion:(void (^)(BOOL, NSString *))completion {
+    if (!url) {
+        if (completion) completion(NO, @"链接无效");
+        return;
+    }
+    static NSURLSession *session = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+        config.timeoutIntervalForRequest = 30;
+        config.timeoutIntervalForResource = 600;
+        session = [NSURLSession sessionWithConfiguration:config];
+    });
+
+    NSURLSessionDownloadTask *task = [session downloadTaskWithURL:url completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+        if (error || !location) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(NO, error.localizedDescription ?: @"下载失败");
+            });
+            return;
+        }
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 200;
+        if (status >= 400) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(NO, [NSString stringWithFormat:@"HTTP %ld", (long)status]);
+            });
+            return;
+        }
+
+        NSString *target = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProDownload.ipa"];
+        NSFileManager *manager = [NSFileManager defaultManager];
+        [manager removeItemAtPath:target error:nil];
+        NSError *moveError = nil;
+        [manager moveItemAtURL:location toURL:[NSURL fileURLWithPath:target] error:&moveError];
+        if (moveError) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(NO, @"保存失败");
+            });
+            return;
+        }
+
+        [self installIPAAtPath:target completion:^(BOOL ok, NSString *message) {
+            [manager removeItemAtPath:target error:nil];
+            if (completion) completion(ok, message);
+        }];
+    }];
+
+    if (progress) {
+        // 粗略进度：用 expectedContentLength 不方便，交给调用方做不确定态
+    }
+    [task resume];
 }
 
 #pragma mark - 长按菜单项（实时状态）
