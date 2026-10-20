@@ -14,6 +14,8 @@
 #define kAppearance                                         @"kAppearance"
 
 #define kCustomAppNames                                     @"CustomAppNames"
+#define kShortcutClearCaches                                 @"ShortcutClearCaches"
+#define kShortcutRootHide                                    @"ShortcutRootHide"
 #define kStoreSource                                        @"ADStoreSource"
 #define kUninstallKeepData                                  @"ADUninstallKeepData"
 
@@ -37,6 +39,8 @@
 #pragma mark - 降级接口 / 卸载方式
 + (NSInteger)storeSource;
 + (void)setStoreSource:(NSInteger)source;
++ (BOOL)shortcutClearCachesEnabled;
++ (BOOL)shortcutRootHideEnabled;
 + (BOOL)uninstallKeepData;
 + (void)setUninstallKeepData:(BOOL)keepData;
 

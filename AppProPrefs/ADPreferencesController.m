@@ -71,7 +71,7 @@
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
         case 0: return 1;   // 头部
-        case 1: return 2;   // 激活方式
+        case 1: return 4;   // 激活方式 / 长按菜单子项
         case 2: return 2;   // 降级接口 / 卸载方式
         case 3: return 1;   // 外观
         case 4: return 1;   // 使用说明
@@ -94,6 +94,14 @@
         } else if (indexPath.row == 1) {
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
             [cell configureWithTitle:@"长按 app 图标" switchKey:kForceTouchMenuEnabled symbolName:@"hand.tap.fill"];
+            return cell;
+        } else if (indexPath.row == 2) {
+            ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
+            [cell configureWithTitle:@"长按菜单 › 清理缓存" switchKey:kShortcutClearCaches symbolName:@"trash.slash.fill"];
+            return cell;
+        } else {
+            ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
+            [cell configureWithTitle:@"长按菜单 › RootHide" switchKey:kShortcutRootHide symbolName:@"shield.lefthalf.filled"];
             return cell;
         }
     } else if (indexPath.section == 2) {
@@ -164,7 +172,7 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     switch (section) {
-        case 1: return @"上滑图标打开面板；长按图标显示菜单。";
+        case 1: return @"后两项决定长按菜单里是否出现对应入口。";
         default: return nil;
     }
 }
@@ -253,7 +261,7 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     return @"上滑图标：打开面板。\n\
-长按图标：App Pro / 清理 app 缓存 / RootHide 黑名单，状态实时更新。\n\
+长按图标：App Pro / 清理 app 缓存 / RootHide 黑名单；后两项可在上面单独关掉。\n\
 版本管理：查看历史版本，当前版本标绿；接口在设置里切换（bilin / iosdump），失败自动回退。\n\
 安装旧版需要 Apple 签名清单，这里提供版本信息与 ID 复制。\n\
 卸载方式：设置里选彻底删除（默认）或保留数据；TrollStore 应用同样可卸载。\n\

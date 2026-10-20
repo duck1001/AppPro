@@ -39,6 +39,8 @@
     return @{
         kSwipeUpEnabled:            @(YES),
         kForceTouchMenuEnabled:     @(NO),
+        kShortcutClearCaches:       @(YES),
+        kShortcutRootHide:          @(YES),
         kAppearance:                @(ADAppearanceStyleDark)
     };
 }
@@ -73,6 +75,18 @@
 + (void)setStoreSource:(NSInteger)source {
     [self setInteger:source forKey:kStoreSource];
     [[self.sharedInstance userDefaults] synchronize];
+}
+
++ (BOOL)shortcutClearCachesEnabled {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
+    id value = [defaults objectForKey:kShortcutClearCaches];
+    return value ? [defaults boolForKey:kShortcutClearCaches] : YES;
+}
+
++ (BOOL)shortcutRootHideEnabled {
+    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
+    id value = [defaults objectForKey:kShortcutRootHide];
+    return value ? [defaults boolForKey:kShortcutRootHide] : YES;
 }
 
 + (BOOL)uninstallKeepData {

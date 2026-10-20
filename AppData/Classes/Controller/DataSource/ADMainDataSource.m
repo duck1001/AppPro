@@ -224,37 +224,6 @@
                     [self presentDowngradeList];
                 }];
 
-                // RootHide 黑名单开关
-                ADRoothideManager *rootHide = [ADRoothideManager sharedInstance];
-                BOOL rootHideAvailable = [rootHide isAvailable];
-                BOOL blacklisted = rootHideAvailable && [rootHide isAppBlacklisted:self.appData.bundleIdentifier];
-                [actionsBar addItemWithTitle:@"RootHide"
-                                      detail:(rootHideAvailable ? (blacklisted ? @"已加入" : @"未加入") : @"不可用")
-                                       image:[ADHelper actionImage:(blacklisted ? @"shield.slash" : @"shield.lefthalf.filled") fallback:@"OffloadApp"]
-                                     handler:^{
-                    ADRoothideManager *manager = [ADRoothideManager sharedInstance];
-                    if (![manager isAvailable]) {
-                        [self showConfirmationAlertWithTitle:@"RootHide 不可用" message:@"未检测到 RootHide 环境。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
-                        return;
-                    }
-                    BOOL now = [manager isAppBlacklisted:self.appData.bundleIdentifier];
-                    BOOL ok = [manager setApp:self.appData.bundleIdentifier blacklisted:!now];
-                    if (!ok) {
-                        [self showConfirmationAlertWithTitle:@"写入失败" message:@"无法写入 RootHide 配置。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
-                        return;
-                    }
-                    BOOL after = [manager isAppBlacklisted:self.appData.bundleIdentifier];
-                    [weakActionsBar setDetail:(after ? @"已加入" : @"未加入") forItemAtIndex:5];
-                }];
-
-                // 一键清理全部运行中 App 的缓存
-                [actionsBar addItemWithTitle:@"一键清理"
-                                      detail:@"全部 App"
-                                       image:[ADHelper actionImage:@"sparkles" fallback:@"ClearCache"]
-                                     handler:^{
-                    [self runGlobalCacheClean];
-                }];
-
                 // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除；系统应用不可删
                 BOOL keepData = [ADSettings uninstallKeepData];
                 BOOL removable = self.appData.isRemovable;
@@ -266,7 +235,7 @@
                     [self confirmUninstallKeepingData:keep];
                 }];
                 if (!removable) {
-                    [actionsBar setItemEnabled:NO atIndex:7];
+                    [actionsBar setItemEnabled:NO atIndex:5];
                 }
 
                 // Set Cache Size
@@ -336,7 +305,7 @@
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if ([self isManageSection:indexPath.section]) {
         if (indexPath.row == 0) {
-            return [ADActionsBarView heightForRows:1] + 4;
+            return [ADActionsBarView heightForRows:1] + 6;
         }
         return 45;
     }

@@ -24,7 +24,7 @@
 @property (nonatomic, assign) NSInteger rowsCount;
 @end
 
-static const CGFloat kADRowHeight = 74.0;
+static const CGFloat kADRowHeight = 84.0;
 static const CGFloat kADRowSpacing = 6.0;
 
 
@@ -116,7 +116,7 @@ static const CGFloat kADRowSpacing = 6.0;
     view.nameLabel.tag = 2;
     view.nameLabel.userInteractionEnabled = NO;
     view.nameLabel.textAlignment = NSTextAlignmentCenter;
-    view.nameLabel.font = [UIFont systemFontOfSize:9.5];
+    view.nameLabel.font = [UIFont systemFontOfSize:11];
     view.nameLabel.numberOfLines = 1;
     view.nameLabel.adjustsFontSizeToFitWidth = YES;
     view.nameLabel.minimumScaleFactor = 0.75;
@@ -133,7 +133,7 @@ static const CGFloat kADRowSpacing = 6.0;
         view.detailLabel.tag = 3;
         view.detailLabel.userInteractionEnabled = NO;
         view.detailLabel.textAlignment = NSTextAlignmentCenter;
-        view.detailLabel.font = [UIFont systemFontOfSize:8.5];
+        view.detailLabel.font = [UIFont systemFontOfSize:9];
         view.detailLabel.adjustsFontSizeToFitWidth = YES;
         view.detailLabel.minimumScaleFactor = 0.8;
         [view.detailLabel setText:detail];

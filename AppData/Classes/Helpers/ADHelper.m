@@ -294,11 +294,13 @@
     SBSApplicationShortcutItem *appItem = [self applicationShortcutItem];
     if (appItem) [items addObject:appItem];
 
-    [items addObject:[self shortcutItemWithTitle:@"清理 app 缓存"
-                                            type:kSBApplicationShortcutClearCachesType
-                                          symbol:@"sparkles"]];
+    if ([ADSettings shortcutClearCachesEnabled]) {
+        [items addObject:[self shortcutItemWithTitle:@"清理 app 缓存"
+                                                type:kSBApplicationShortcutClearCachesType
+                                              symbol:@"sparkles"]];
+    }
 
-    if (bundleIdentifier.length && [self rootHideAvailable]) {
+    if ([ADSettings shortcutRootHideEnabled] && bundleIdentifier.length && [self rootHideAvailable]) {
         BOOL blacklisted = [self isBlacklisted:bundleIdentifier];
         [items addObject:[self shortcutItemWithTitle:(blacklisted ? @"移出 RootHide 黑名单" : @"加入 RootHide 黑名单")
                                                 type:(blacklisted ? kSBApplicationShortcutBlacklistRemoveType : kSBApplicationShortcutBlacklistAddType)
