@@ -25,6 +25,10 @@ jobs:
         run: |
           brew install ldid xz
           git clone --depth 1 https://github.com/theos/theos.git $HOME/theos
+          # toolchain + vendor libs (sdk 由 sdks 仓库单独提供)
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" || true
+          # vendor include/lib
+          curl -L https://github.com/theos/vendor/archive/refs/heads/master.tar.gz | tar xz --strip-components=1 -C $HOME/theos/vendor 2>/dev/null || (mkdir -p $HOME/theos/vendor && curl -L https://github.com/theos/vendor/archive/refs/heads/master.tar.gz | tar xz --strip-components=1 -C $HOME/theos/vendor)
           # dm.pl for new dpkg-deb
           sudo mkdir -p /usr/local/bin
           curl -L https://github.com/theos/dm.pl/raw/master/dm.pl -o /usr/local/bin/dm.pl
@@ -40,7 +44,11 @@ jobs:
         if: matrix.scheme == 'roothide'
         run: |
           cd $HOME/theos
-          curl -L https://github.com/roothide/theos-roothide/archive/refs/heads/master.tar.gz | tar xz --strip-components=1
+          # roothide 官方 theos 分支覆盖（保留 vendor/sdks，覆盖 makefiles/bin）
+          git clone --depth 1 https://github.com/roothide/theos-roothide.git /tmp/theos-rh
+          cp -R /tmp/theos-rh/makefiles $HOME/theos/
+          cp -R /tmp/theos-rh/bin $HOME/theos/ 2>/dev/null || true
+          cp -R /tmp/theos-rh/sdks/* $HOME/theos/sdks/ 2>/dev/null || true
           echo "roothide scheme patched"
 
       - name: Build package (${{ matrix.scheme }})
