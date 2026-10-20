@@ -263,7 +263,7 @@
     return @"上滑图标：打开面板。\n\
 长按图标：App Pro / 清理 app 缓存 / RootHide 黑名单；后两项可在上面单独关掉。\n\
 版本管理：查看历史版本，当前版本标绿；接口在设置里切换（bilin / iosdump），失败自动回退。\n\
-安装旧版需要 Apple 签名清单，这里提供版本信息与 ID 复制。\n\
+直接降级：把旧版 .ipa 放进「文件 › 我的 iPhone › Documents」，版本页会列出来，点一下由 TrollStore 安装。App Store 不提供旧版下载，i4 也没有公开接口。\n\
 卸载方式：设置里选彻底删除（默认）或保留数据；TrollStore 应用同样可卸载。\n\
 清理 app 缓存：清理全部运行中 App 的 Caches 与 tmp，无确认、带环形进度。\n\
 RootHide 黑名单：写入 RootHideConfig.plist，jbroot 随机目录自动识别。\n\

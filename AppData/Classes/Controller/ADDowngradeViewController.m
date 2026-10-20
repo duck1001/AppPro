@@ -15,6 +15,7 @@
 @property (nonatomic, strong) NSString *noteMessage;
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, assign) BOOL didShowFallbackNotice;
+@property (nonatomic, strong) NSArray<NSString *> *localIPAs;
 @end
 
 @implementation ADDowngradeViewController
@@ -25,6 +26,43 @@
         self.title = @"版本降级";
     }
     return self;
+}
+
++ (NSArray<NSString *> *)localIPAPaths {
+    NSMutableArray *result = [NSMutableArray array];
+    NSArray *dirs = @[@"/var/mobile/Documents", @"/var/mobile/Downloads", @"/var/mobile/Media/Downloads"];
+    NSFileManager *manager = [NSFileManager defaultManager];
+    for (NSString *dir in dirs) {
+        for (NSString *file in [manager contentsOfDirectoryAtPath:dir error:nil]) {
+            if ([[file pathExtension].lowercaseString isEqualToString:@"ipa"]) {
+                [result addObject:[dir stringByAppendingPathComponent:file]];
+            }
+        }
+    }
+    return result;
+}
+
+- (void)reloadLocalIPAs {
+    self.localIPAs = [[self class] localIPAPaths];
+}
+
+- (void)installLocalIPAAtIndex:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.localIPAs.count) return;
+    NSString *path = self.localIPAs[index];
+    NSString *fileURLString = [NSURL fileURLWithPath:path].absoluteString;
+    NSString *encoded = [fileURLString stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"apple-magnifier://install?url=%@", encoded ?: fileURLString]];
+    if (!url || ![[UIApplication sharedApplication] canOpenURL:url]) {
+        [self presentSimpleAlert:@"需要 TrollStore" message:@"未检测到 TrollStore，无法直接安装 IPA。"];
+        return;
+    }
+    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+}
+
+- (void)presentSimpleAlert:(NSString *)title message:(NSString *)message {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)viewDidLoad {
@@ -40,6 +78,7 @@
     [refresh addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
     self.refreshControl = refresh;
 
+    [self reloadLocalIPAs];
     [self reload];
 }
 
@@ -48,6 +87,7 @@
 }
 
 - (void)reload {
+    [self reloadLocalIPAs];
     self.loading = YES;
     self.errorMessage = nil;
     self.noteMessage = nil;
@@ -75,25 +115,33 @@
 #pragma mark - Table
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
-    return 1;
+    return self.localIPAs.count ? 2 : 1;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    if (section == 1) return self.localIPAs.count;
     if (self.loading) return 1;
     if (self.errorMessage.length) return 1;
     return self.versions.count;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
+    if (section == 1) return @"本地 IPA · 点按直接安装";
     if (self.versions.count) return [NSString stringWithFormat:@"%@ · 共 %lu 个版本", self.appData.name ?: @"", (unsigned long)self.versions.count];
     return self.appData.name ?: @"版本";
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    NSString *source = [[ADStoreClient sharedInstance] lastUsedSourceName];
+    if (section == 1) return @"把旧版 .ipa 放进「文件 › 我的 iPhone › Documents」即可在这里直接装。";
+    NSString *configured = [[ADStoreClient sharedInstance] sourceDisplayName];
+    NSString *used = [[ADStoreClient sharedInstance] lastUsedSourceName];
     NSMutableArray *lines = [NSMutableArray array];
     if (self.noteMessage.length) [lines addObject:self.noteMessage];
-    [lines addObject:[NSString stringWithFormat:@"数据来自 %@", source]];
+    if (![used isEqualToString:configured]) {
+        [lines addObject:[NSString stringWithFormat:@"接口：%@（%@ 无数据，已回退）", configured, used]];
+    } else {
+        [lines addObject:[NSString stringWithFormat:@"接口：%@", configured]];
+    }
     return [lines componentsJoinedByString:@"\n"];
 }
 
@@ -105,6 +153,15 @@
     cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
     cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
     cell.detailTextLabel.numberOfLines = 1;
+
+    if (indexPath.section == 1) {
+        NSString *path = self.localIPAs[indexPath.row];
+        cell.textLabel.text = [path lastPathComponent];
+        cell.detailTextLabel.text = @"点按用 TrollStore 安装";
+        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+        return cell;
+    }
 
     if (self.loading) {
         cell.textLabel.text = @"正在获取版本列表…";
@@ -138,6 +195,10 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 1) {
+        [self installLocalIPAAtIndex:indexPath.row];
+        return;
+    }
     if (self.loading || self.errorMessage.length || indexPath.row >= (NSInteger)self.versions.count) return;
 
     ADStoreVersion *v = self.versions[indexPath.row];
