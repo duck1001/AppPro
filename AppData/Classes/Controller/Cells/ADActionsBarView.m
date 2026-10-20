@@ -214,6 +214,22 @@ static const CGFloat kADRowSpacing = 8.0;
     button.detailLabel.alpha = highlighted ? 0.5 : 1.0;
 }
 
+- (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index {
+    if (index < 0 || index >= (NSInteger)self.longPressHandlers.count) return;
+    self.longPressHandlers[index] = [handler copy];
+}
+
+- (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) return;
+    UIView *view = gesture.view;
+    NSInteger index = [(NSArray *)self.buttons indexOfObject:view];
+    if (index == NSNotFound || index >= (NSInteger)self.longPressHandlers.count) return;
+    ADActionBarBlock handler = self.longPressHandlers[index];
+    if (!handler) return;
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+    handler();
+}
+
 @end
 
 
@@ -227,21 +243,5 @@ static const CGFloat kADRowSpacing = 8.0;
     self.actionImageView.tintColor = [ADAppearance.sharedInstance actionsBarIconTintColor];
 }
 
-
-- (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index {
-    if (index < 0 || index >= (NSInteger)self.longPressHandlers.count) return;
-    self.longPressHandlers[index] = handler ?: [NSNull null];
-}
-
-- (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
-    if (gesture.state != UIGestureRecognizerStateBegan) return;
-    UIView *view = gesture.view;
-    NSInteger index = [(NSArray *)self.buttons indexOfObject:view];
-    if (index == NSNotFound || index >= (NSInteger)self.longPressHandlers.count) return;
-    id handler = self.longPressHandlers[index];
-    if (handler == [NSNull null]) return;
-    [[UISelectionFeedbackGenerator new] selectionChanged];
-    ((ADActionBarBlock)handler)();
-}
 
 @end
