@@ -41,7 +41,7 @@ extern char **environ;
 #pragma mark - Resources
 
 + (UIImage *)bundleImageNamed:(NSString *)imageName {
-    NSBundle *bundle = self.sharedInstance.resoucesBundle;
+    NSBundle *bundle = ADHelper.sharedInstance.resoucesBundle;
     UIImage *image = [UIImage imageNamed:imageName inBundle:bundle compatibleWithTraitCollection:nil];
     if (!image) {
         NSString *path = [bundle pathForResource:imageName ofType:@"png"];
