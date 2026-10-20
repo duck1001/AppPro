@@ -8,6 +8,16 @@ on:
 jobs:
   build:
     runs-on: macos-latest
+    name: Build (${{ matrix.scheme }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: rootful
+            args: ""
+          - scheme: roothide
+            args: "THEOS_PACKAGE_SCHEME=roothide"
+
     steps:
       - uses: actions/checkout@v4
 
@@ -21,13 +31,18 @@ jobs:
           rm -rf master.zip $HOME/theos/sdks_tmp
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
-      - name: Build package
-        run: make package FINALPACKAGE=1
+      - name: Build package (${{ matrix.scheme }})
+        run: make package FINALPACKAGE=1 ${{ matrix.args }}
+
+      - name: Rename deb
+        run: |
+          cd packages
+          for f in *.deb; do mv "$f" "${f%.deb}_${{ matrix.scheme }}.deb"; done
 
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AppPro-deb
+          name: AppPro-deb-${{ matrix.scheme }}
           path: packages/*.deb
 
       - name: Release on tag
