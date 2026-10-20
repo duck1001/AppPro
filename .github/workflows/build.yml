@@ -25,9 +25,9 @@ jobs:
         run: |
           brew install ldid
           git clone --depth 1 https://github.com/theos/theos.git $HOME/theos
-          curl -LO https://github.com/theos/sdks/archive/master.zip
+          curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q master.zip -d $HOME/theos/sdks_tmp
-          mv $HOME/theos/sdks_tmp/sdks/iphoneos* $HOME/theos/sdks/
+          mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
           rm -rf master.zip $HOME/theos/sdks_tmp
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
