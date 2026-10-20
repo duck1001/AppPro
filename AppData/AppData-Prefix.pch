@@ -5,7 +5,9 @@
 #ifdef __OBJC__
     #import <Foundation/Foundation.h>
     #import <UIKit/UIKit.h>
-    #import "/opt/theos/Prefix.pch"
+    #ifdef THEOS_PREFIX_PCH
+    #import THEOS_PREFIX_PCH
+    #endif
 #endif
 
 #import "Headers.h"

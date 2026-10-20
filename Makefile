@@ -11,13 +11,13 @@ include $(THEOS)/makefiles/common.mk
 TWEAK_NAME = AppPro
 AppPro_FILES = AppData/AppData.xm AppData/Classes/Controller/ADDataViewController.m AppData/Classes/Controller/DataSource/ADMainDataSource.m AppData/Classes/Controller/DataSource/ADMoreDataSource.m AppData/Classes/Controller/Cells/ADActionsBarView.m AppData/Classes/Controller/Cells/ADExpandableSectionHeaderView.m AppData/Classes/Controller/Cells/ADTitleSectionHeaderView.m AppData/Classes/Helpers/ADAppearance.m AppData/Classes/Helpers/ADHelper.m AppData/Classes/Helpers/ADSettings.m AppData/Classes/Model/ADAppData.m AppData/Classes/Presentation/ADDataPresentationAnimator.m AppData/Classes/Presentation/ADDataPresentationController.m AppData/Classes/Presentation/ADDataPresentationManager.m AppData/Classes/Tools/ADTCC.m AppData/Classes/Tools/ADTerminator.m AppData/Vendors/NRFileManager/NRFileManager.m
 AppPro_FRAMEWORKS = UIKit Foundation
-AppPro_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -IAppData -IAppData/Classes/Controller -IAppData/Classes/Controller/Cells -IAppData/Classes/Controller/DataSource -IAppData/Classes/Helpers -IAppData/Classes/Model -IAppData/Classes/Presentation -IAppData/Classes/Tools -IAppData/Vendors/NRFileManager
+AppPro_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -include AppData/AppData-Prefix.pch -IAppData -IAppData/Classes/Controller -IAppData/Classes/Controller/Cells -IAppData/Classes/Controller/DataSource -IAppData/Classes/Helpers -IAppData/Classes/Model -IAppData/Classes/Presentation -IAppData/Classes/Tools -IAppData/Vendors/NRFileManager
 AppPro_PRIVATE_FRAMEWORKS =
 
 BUNDLE_NAME = AppProPrefs
 AppProPrefs_FILES = AppProPrefs/ADPreferencesController.m AppProPrefs/Classes/ADPrefsHelper.m AppProPrefs/Classes/Cells/ADHeaderTableViewCell.m AppProPrefs/Classes/Cells/ADSwitchTableViewCell.m AppProPrefs/Classes/Controllers/ADSelectListTableViewController.m
 AppProPrefs_FRAMEWORKS = UIKit Foundation
-AppProPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -IAppProPrefs -IAppProPrefs/Classes -IAppProPrefs/Classes/Cells -IAppProPrefs/Classes/Controllers
+AppProPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -include AppData/AppData-Prefix.pch -IAppProPrefs -IAppProPrefs/Classes -IAppProPrefs/Classes/Cells -IAppProPrefs/Classes/Controllers
 AppProPrefs_INSTALL_PATH = /Library/PreferenceBundles
 AppProPrefs_PRIVATE_FRAMEWORKS = Preferences
 
