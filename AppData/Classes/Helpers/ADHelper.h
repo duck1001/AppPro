@@ -21,9 +21,12 @@
 + (UIImage *)actionImage:(NSString *)symbolName fallback:(NSString *)fallbackName;
 
 /// 清理所有正在运行的 App 的 Library/Caches 与 tmp（带逐项进度）
-+ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger done, NSInteger total))progress
-                                          completion:(void (^)(NSInteger count))completion;
++ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger done, NSInteger total, unsigned long long bytes))progress
+                                          completion:(void (^)(NSInteger count, unsigned long long bytes))completion;
 + (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger count, NSString *formattedSize))completion;
+
++ (NSString *)formattedBytes:(unsigned long long)bytes;
++ (unsigned long long)sizeOfDirectory:(NSURL *)url;
 
 + (void)openDirectoryAtURL:(NSURL *)url fromController:(UIViewController *)controller;
 

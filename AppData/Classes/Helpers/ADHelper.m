@@ -152,15 +152,44 @@
     }
 }
 
-+ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger, NSInteger))progress
-                                          completion:(void (^)(NSInteger))completion {
++ (NSString *)formattedBytes:(unsigned long long)bytes {
+    if (bytes == 0) return @"0 KB";
+    NSByteCountFormatter *formatter = [[NSByteCountFormatter alloc] init];
+    formatter.countStyle = NSByteCountFormatterCountStyleFile;
+    formatter.allowedUnits = NSByteCountFormatterUseKB | NSByteCountFormatterUseMB | NSByteCountFormatterUseGB;
+    formatter.zeroPadsFractionDigits = NO;
+    return [formatter stringFromByteCount:(long long)bytes];
+}
+
++ (unsigned long long)sizeOfDirectory:(NSURL *)url {
+    if (!url.path.length) return 0;
+    NSFileManager *manager = [NSFileManager defaultManager];
+    BOOL isDir = NO;
+    if (![manager fileExistsAtPath:url.path isDirectory:&isDir]) return 0;
+    if (!isDir) return [[[manager attributesOfItemAtPath:url.path error:nil] objectForKey:NSFileSize] unsignedLongLongValue];
+
+    unsigned long long total = 0;
+    NSDirectoryEnumerator *enumerator = [manager enumeratorAtURL:url
+                                     includingPropertiesForKeys:@[NSURLFileSizeKey, NSURLIsRegularFileKey]
+                                                        options:NSDirectoryEnumerationSkipsHiddenFiles
+                                                   errorHandler:nil];
+    for (NSURL *file in enumerator) {
+        NSNumber *size = nil;
+        [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+        total += size.unsignedLongLongValue;
+    }
+    return total;
+}
+
++ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger, NSInteger, unsigned long long))progress
+                                          completion:(void (^)(NSInteger, unsigned long long))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSArray *containers = [self runningApplicationContainers];
         NSInteger total = containers.count;
         if (total == 0) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (progress) progress(0, 0);
-                if (completion) completion(0);
+                if (progress) progress(0, 0, 0);
+                if (completion) completion(0, 0);
             });
             return;
         }
@@ -169,38 +198,42 @@
         dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0);
         __block NSInteger done = 0;
         __block NSInteger cleaned = 0;
+        __block unsigned long long bytes = 0;
         NSObject *lock = [NSObject new];
 
         for (NSURL *container in containers) {
             dispatch_group_async(group, queue, ^{
                 BOOL did = NO;
+                unsigned long long appBytes = 0;
                 for (NSURL *dir in @[[container URLByAppendingPathComponent:@"Library/Caches"],
                                      [container URLByAppendingPathComponent:@"tmp"]]) {
                     if (![[NSFileManager defaultManager] fileExistsAtPath:dir.path]) continue;
+                    appBytes += [self sizeOfDirectory:dir];
                     [self clearDirectoryContents:dir];
                     did = YES;
                 }
                 @synchronized (lock) {
                     done++;
                     if (did) cleaned++;
-                    NSInteger d = done, t = total, c = cleaned;
+                    bytes += appBytes;
+                    NSInteger d = done, t = total;
+                    unsigned long long b = bytes;
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        if (progress) progress(d, t);
-                        (void)c;
+                        if (progress) progress(d, t, b);
                     });
                 }
             });
         }
 
         dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-            if (completion) completion(cleaned);
+            if (completion) completion(cleaned, bytes);
         });
     });
 }
 
 + (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger, NSString *))completion {
-    [self clearCachesOfRunningApplicationsWithProgress:nil completion:^(NSInteger count) {
-        if (completion) completion(count, nil);
+    [self clearCachesOfRunningApplicationsWithProgress:nil completion:^(NSInteger count, unsigned long long bytes) {
+        if (completion) completion(count, [self formattedBytes:bytes]);
     }];
 }
 

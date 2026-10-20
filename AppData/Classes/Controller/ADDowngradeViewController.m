@@ -62,17 +62,8 @@
         self.loading = NO;
         self.versions = versions;
         if (versions.count > 0) {
-            // 有数据时 errorMessage 里可能是回退提示
-            self.noteMessage = errorMessage;
+            self.noteMessage = nil;
             self.errorMessage = nil;
-            if (errorMessage.length && !self.didShowFallbackNotice) {
-                self.didShowFallbackNotice = YES;
-                UIAlertController *notice = [UIAlertController alertControllerWithTitle:@"已切换接口"
-                                                                               message:errorMessage
-                                                                        preferredStyle:UIAlertControllerStyleAlert];
-                [notice addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-                [self presentViewController:notice animated:YES completion:nil];
-            }
         } else {
             self.errorMessage = errorMessage;
         }

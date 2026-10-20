@@ -6,6 +6,8 @@
 //
 
 #import "ADAppData.h"
+
+#import <unistd.h>
 #import "NRFileManager.h"
 #import "ADTCC.h"
 #import "ADTerminator.h"
@@ -204,60 +206,54 @@
 }
 
 - (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL))completion {
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSString *bundleID = self.bundleIdentifier;
+    NSString *bundleID = self.bundleIdentifier;
+    NSURL *bundleURL = self.bundleURL;
+    BOOL vendable = self.appStoreVendable;
+
+    dispatch_async(dispatch_get_main_queue(), ^{
         BOOL ok = NO;
-
         @try {
-            Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
-            id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
-
             if (keepData) {
-                // 保留数据：App Store 应用走 offload
-                if (self.appStoreVendable && NSClassFromString(@"IXAppInstallCoordinator")) {
-                    [NSClassFromString(@"IXAppInstallCoordinator") demoteAppToPlaceholderWithBundleID:bundleID forReason:1 waitForDeletion:YES completion:^{
-                    }];
-                    ok = YES;
+                // 1) 可写（TrollStore 安装）：只移除 .app，数据容器原样保留
+                BOOL writable = bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0;
+                if (writable) {
+                    ok = [[NSFileManager defaultManager] removeItemAtURL:bundleURL error:NULL];
                 }
-                // TrollStore 应用：只移除 .app，数据容器保留
-                if (!ok && self.bundleURL.path.length) {
-                    ok = [[NSFileManager defaultManager] removeItemAtURL:self.bundleURL error:nil];
+                // 2) App Store 应用：下架为占位符（等同“卸载 App”保留数据）
+                if (!ok && vendable) {
+                    Class coordinator = NSClassFromString(@"IXAppInstallCoordinator");
+                    SEL demote = NSSelectorFromString(@"demoteAppToPlaceholderWithBundleID:forReason:waitForDeletion:completion:");
+                    if (coordinator && [coordinator respondsToSelector:demote]) {
+                        typedef void (*ADDemoteFn)(id, SEL, NSString *, NSInteger, BOOL, id);
+                        ADDemoteFn function = (ADDemoteFn)[coordinator methodForSelector:demote];
+                        if (function) {
+                            function(coordinator, demote, bundleID, 0, YES, ^(NSError *error) {
+                                NSLog(@"[AppPro] demote finished: %@", error);
+                            });
+                            ok = YES;
+                        }
+                    }
                 }
             } else {
-                // 彻底删除：交给系统卸载（会同时清理数据容器）
+                // 彻底删除：系统卸载，数据容器一并清掉
+                Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+                id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
                 SEL uninstallSel = @selector(uninstallApplication:withOptions:);
                 if (workspace && [workspace respondsToSelector:uninstallSel]) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Warc-performSelector-leaks"
                     id result = [workspace performSelector:uninstallSel withObject:bundleID withObject:nil];
 #pragma clang diagnostic pop
-                    if ([result respondsToSelector:@selector(boolValue)]) {
-                        ok = [result boolValue];
-                    } else {
-                        ok = (result != nil);
-                    }
-                }
-                if (!ok) {
-                    void *handle = dlopen("/System/Library/PrivateFrameworks/MobileInstallation.framework/MobileInstallation", RTLD_LAZY);
-                    if (handle) {
-                        typedef BOOL (*MIFunc)(CFStringRef, CFDictionaryRef, CFDictionaryRef *);
-                        MIFunc func = (MIFunc)dlsym(handle, "MobileInstallationUninstall");
-                        if (func) {
-                            CFDictionaryRef out = NULL;
-                            ok = func((__bridge CFStringRef)bundleID, (__bridge CFDictionaryRef)@{}, &out);
-                            if (out) CFRelease(out);
-                        }
-                        dlclose(handle);
-                    }
+                    ok = [result respondsToSelector:@selector(boolValue)] ? [result boolValue] : (result != nil);
                 }
             }
-        } @catch (NSException *e) {
+        } @catch (NSException *exception) {
+            NSLog(@"[AppPro] uninstall failed: %@", exception);
             ok = NO;
         }
 
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(ok);
-        });
+        // 卸载成功后系统会自行刷新图标，这里不再触碰 App 数据对象
+        if (completion) completion(ok);
     });
 }
 

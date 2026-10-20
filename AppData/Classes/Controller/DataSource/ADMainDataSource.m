@@ -226,7 +226,7 @@
 
                 // 长按「版本管理」切换降级接口，切换后主屏幕菜单与按钮同步
                 [actionsBar setLongPressHandler:^{
-                    [self cycleStoreSource];
+                    [self presentSourcePicker];
                 } forItemAtIndex:4];
 
                 // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除
@@ -516,23 +516,28 @@
 
 #pragma mark - 降级
 
-- (void)cycleStoreSource {
+- (void)presentSourcePicker {
     ADStoreClient *client = [ADStoreClient sharedInstance];
-    NSArray<NSString *> *names = [client sourceDisplayNames];
-    NSInteger next = ([client source] + 1) % (NSInteger)names.count;
-    [client selectSourceAtIndex:next];
-
-    // 让注入的快捷菜单重新生成
-    Class iconControllerClass = NSClassFromString(@"SBIconController");
-    id iconController = [iconControllerClass respondsToSelector:@selector(sharedInstance)] ? [iconControllerClass performSelector:@selector(sharedInstance)] : nil;
-    SEL reloadSel = NSSelectorFromString(@"reloadIconState");
-    if (iconController && [iconController respondsToSelector:reloadSel]) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-        [iconController performSelector:reloadSel];
-#pragma clang diagnostic pop
+    NSString *current = [client sourceDisplayName];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"接口" message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+    for (NSInteger i = 0; i < [client sourceDisplayNames].count; i++) {
+        NSString *name = [client sourceDisplayNames][i];
+        NSString *title = [name isEqualToString:current] ? [NSString stringWithFormat:@"%@ ✓", name] : name;
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            [client selectSourceAtIndex:i];
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
+            [self reloadVisibleCell];
+        }]];
     }
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    sheet.popoverPresentationController.sourceView = self.dataViewController.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.dataViewController.view.bounds), CGRectGetMidY(self.dataViewController.view.bounds), 1, 1);
+    [self.dataViewController presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)reloadVisibleCell {
+    // 版本管理按钮的副标题跟随当前接口刷新
+    [self.dataViewController.tableView reloadData];
 }
 
 - (void)presentDowngradeList {
@@ -559,12 +564,13 @@
     ADProgressHUD *hud = [[ADProgressHUD alloc] initWithTitle:@"正在清理缓存"];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [presenter presentViewController:hud animated:YES completion:^{
-            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total) {
+            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total, unsigned long long bytes) {
                 CGFloat p = total > 0 ? (CGFloat)done / (CGFloat)total : 1.0;
                 [hud updateProgress:p];
-                [hud updateText:[NSString stringWithFormat:@"%ld/%ld", (long)done, (long)total]];
-            } completion:^(NSInteger count) {
+                [hud updateText:[ADHelper formattedBytes:bytes]];
+            } completion:^(NSInteger count, unsigned long long bytes) {
                 [hud updateProgress:1.0];
+                [hud updateText:[NSString stringWithFormat:@"%@ · %ld 个", [ADHelper formattedBytes:bytes], (long)count]];
                 [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     [hud dismissViewControllerAnimated:YES completion:nil];
@@ -579,10 +585,12 @@
 - (void)performUninstallKeepingData:(BOOL)keepData {
     [self.appData uninstallAppKeepingData:keepData completion:^(BOOL success) {
         if (!success) {
-            [self showConfirmationAlertWithTitle:@"卸载失败" message:@"系统拒绝。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
+            [self showConfirmationAlertWithTitle:@"卸载失败" message:@"系统拒绝，TrollStore 应用请在 TrollStore 内卸载。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
             return;
         }
-        if (!keepData) [self.dataViewController dismiss];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self.dataViewController dismiss];
+        });
     }];
 }
 

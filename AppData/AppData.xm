@@ -73,17 +73,23 @@
 %hook SBIconView
 
 - (void)setApplicationShortcutItems:(NSArray *)items {
-    if ([ADSettings forceTouchMenuEnabled] && [self ad_isSupportedIcon]) {
-        NSMutableArray *newItems = [NSMutableArray arrayWithArray:items?:@[]];
-        NSString *bundleID = [ADHelper bundleIdentifierForIconView:self];
-        NSArray *appProItems = [ADHelper applicationShortcutItemsForBundleIdentifier:bundleID];
-        for (NSInteger i = (NSInteger)appProItems.count - 1; i >= 0; i--) {
-            [newItems insertObject:appProItems[i] atIndex:0];
+    @try {
+        if ([ADSettings forceTouchMenuEnabled] && [self ad_isSupportedIcon]) {
+            NSString *bundleID = [ADHelper bundleIdentifierForIconView:self];
+            if (bundleID.length) {
+                NSMutableArray *newItems = [NSMutableArray arrayWithArray:items?:@[]];
+                NSArray *appProItems = [ADHelper applicationShortcutItemsForBundleIdentifier:bundleID];
+                for (NSInteger i = (NSInteger)appProItems.count - 1; i >= 0; i--) {
+                    [newItems insertObject:appProItems[i] atIndex:0];
+                }
+                %orig(newItems);
+                return;
+            }
         }
-        %orig(newItems);
-    } else {
-        %orig;
+    } @catch (NSException *exception) {
+        NSLog(@"[AppPro] shortcut inject failed: %@", exception);
     }
+    %orig;
 }
 
 + (void)activateShortcut:(SBSApplicationShortcutItem *)item withBundleIdentifier:(NSString *)bundleID forIconView:(SBIconView *)iconView {
@@ -112,10 +118,12 @@
         if (!root) root = app.keyWindow.rootViewController;
         while (root.presentedViewController) root = root.presentedViewController;
         [root presentViewController:hud animated:YES completion:^{
-            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total) {
+            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total, unsigned long long bytes) {
                 [hud updateProgress:(total > 0 ? (CGFloat)done / (CGFloat)total : 1.0)];
-            } completion:^(NSInteger count) {
+                [hud updateText:[ADHelper formattedBytes:bytes]];
+            } completion:^(NSInteger count, unsigned long long bytes) {
                 [hud updateProgress:1.0];
+                [hud updateText:[NSString stringWithFormat:@"%@ · %ld 个", [ADHelper formattedBytes:bytes], (long)count]];
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     [hud dismissViewControllerAnimated:YES completion:nil];
                 });

@@ -11,7 +11,6 @@
 #import "ADSwitchTableViewCell.h"
 #import "ADHeaderTableViewCell.h"
 #import "ADSelectListTableViewController.h"
-#import "ADStoreClient.h"
 
 @interface ADPreferencesInfoViewController : UITableViewController
 @end
