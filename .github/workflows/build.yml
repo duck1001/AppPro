@@ -23,13 +23,25 @@ jobs:
 
       - name: Install theos
         run: |
-          brew install ldid
+          brew install ldid xz
           git clone --depth 1 https://github.com/theos/theos.git $HOME/theos
+          # dm.pl for new dpkg-deb
+          sudo mkdir -p /usr/local/bin
+          curl -L https://github.com/theos/dm.pl/raw/master/dm.pl -o /usr/local/bin/dm.pl
+          sudo chmod +x /usr/local/bin/dm.pl
+          # SDK
           curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
           unzip -q master.zip -d $HOME/theos/sdks_tmp
           mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
           rm -rf master.zip $HOME/theos/sdks_tmp
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
+
+      - name: Patch roothide scheme
+        if: matrix.scheme == 'roothide'
+        run: |
+          cd $HOME/theos
+          curl -L https://github.com/roothide/theos-roothide/archive/refs/heads/master.tar.gz | tar xz --strip-components=1
+          echo "roothide scheme patched"
 
       - name: Build package (${{ matrix.scheme }})
         run: make package FINALPACKAGE=1 ${{ matrix.args }}
