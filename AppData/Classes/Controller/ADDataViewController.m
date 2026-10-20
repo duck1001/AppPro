@@ -435,10 +435,10 @@
 
 - (void)showCustomIconNameInterface {
     UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"重命名" message:@"输入新的应用图标名称" preferredStyle:UIAlertControllerStyleAlert];
-    [alertController addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
+    [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:^(UIAlertAction * _Nonnull action) {
         if (self.dockDismissed && IS_IPAD) [self.class presentFloatingDockIfNeeded];
     }]];
-    [alertController addAction:[UIAlertAction actionWithTitle:"修改" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+    [alertController addAction:[UIAlertAction actionWithTitle:@"修改" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
         [self.appData setCustomIconName:alertController.textFields.firstObject.text];
         [self.nameLabel setTitle:self.appData.name forState:UIControlStateNormal];
         if (self.dockDismissed && IS_IPAD) [self.class presentFloatingDockIfNeeded];
