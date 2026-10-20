@@ -48,10 +48,10 @@
     view.actionImageView.contentMode = UIViewContentModeScaleAspectFill;
     view.actionImageView.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:view.actionImageView];
-    [view.actionImageView.topAnchor constraintEqualToAnchor:view.topAnchor constant:5].active = YES;
+    [view.actionImageView.topAnchor constraintEqualToAnchor:view.topAnchor constant:8].active = YES;
     [view.actionImageView.centerXAnchor constraintEqualToAnchor:view.centerXAnchor].active = YES;
     [view.actionImageView.widthAnchor constraintEqualToAnchor:view.actionImageView.heightAnchor].active = YES;
-    [view.actionImageView.heightAnchor constraintEqualToAnchor:view.heightAnchor multiplier:0.35].active = YES;
+    [view.actionImageView.heightAnchor constraintEqualToAnchor:view.heightAnchor multiplier:0.28].active = YES;
     
     UIView *activityContainerView = [[UIView alloc] init];
     activityContainerView.userInteractionEnabled = NO;

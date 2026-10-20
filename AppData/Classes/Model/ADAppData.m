@@ -179,9 +179,79 @@
     return [self.appProxy respondsToSelector:@selector(itemID)] && [self.appProxy.itemID integerValue] != 0;
 }
 
-- (void)openInAppStore {
-    NSString *appStoreLink = [NSString stringWithFormat:@"itms-apps://apps.apple.com/app/id%@",self.appProxy.itemID];
-    [[UIApplication sharedApplication] openURL:[NSURL URLWithString:appStoreLink] options:@{} completionHandler:nil];
+- (NSString *)storeItemID {
+    if ([self.appProxy respondsToSelector:@selector(itemID)]) {
+        return [self.appProxy.itemID description];
+    }
+    if ([self.appProxy respondsToSelector:@selector(storeItemIdentifier)]) {
+        return [[self.appProxy storeItemIdentifier] description];
+    }
+    return @"0";
+}
+
+#pragma mark - Uninstall
+
+- (void)deleteAppWithCompletion:(void (^)(BOOL))completion {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        BOOL ok = NO;
+        Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+        id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass defaultWorkspace] : nil;
+
+        // 1) 终止进程，避免卸载时文件被占用
+        Class termClass = NSClassFromString(@"SBSApplicationTerminationAssertion");
+        (void)termClass;
+        [self terminateApp];
+
+        // 2) LSApplicationWorkspace 卸载（默认即删除应用 + 数据容器）
+        SEL uninstallSel = @selector(uninstallApplication:withOptions:);
+        if (workspace && [workspace respondsToSelector:uninstallSel]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+            id result = [workspace performSelector:uninstallSel withObject:self.bundleIdentifier withObject:nil];
+#pragma clang diagnostic pop
+            ok = [result respondsToSelector:@selector(boolValue)] ? [result boolValue] : (result != nil);
+        }
+
+        // 3) 兜底：MobileInstallation 私有接口
+        if (!ok) {
+            void *handle = dlopen("/System/Library/PrivateFrameworks/MobileInstallation.framework/MobileInstallation", RTLD_LAZY);
+            if (handle) {
+                typedef BOOL (*MIFunc)(CFStringRef, CFDictionaryRef, CFDictionaryRef *);
+                MIFunc func = (MIFunc)dlsym(handle, "MobileInstallationUninstall");
+                if (func) {
+                    CFDictionaryRef out = NULL;
+                    ok = func((__bridge CFStringRef)self.bundleIdentifier, (__bridge CFDictionaryRef)@{}, &out);
+                    if (out) CFRelease(out);
+                }
+                dlclose(handle);
+            }
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(ok);
+        });
+    });
+}
+
+- (void)terminateApp {
+    Class terminator = NSClassFromString(@"ADTerminator");
+    (void)terminator;
+    // 使用 SpringBoard 的终止断言（ADTerminator 里的 C 接口）
+    extern void SBSApplicationTerminationAssertionInvalidate(void *);
+    typedef void *(*CreateFunc)(void *, NSString *, int, int *);
+    void *handle = dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices", RTLD_LAZY);
+    if (!handle) return;
+    CreateFunc create = (CreateFunc)dlsym(handle, "SBSApplicationTerminationAssertionCreateWithError");
+    if (create) {
+        int err = 0;
+        void *assertion = create(NULL, self.bundleIdentifier, 2, &err);
+        if (assertion) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                SBSApplicationTerminationAssertionInvalidate(assertion);
+            });
+        }
+    }
+    dlclose(handle);
 }
 
 #pragma mark - Caches

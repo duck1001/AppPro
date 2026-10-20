@@ -10,6 +10,7 @@
 #import "ADDataViewController.h"
 #import "ADActionsBarView.h"
 #import "ADTitleSectionHeaderView.h"
+#import "ADStoreClient.h"
 
 @implementation ADMainDataSource
 
@@ -369,6 +370,51 @@
 #pragma mark - UITableViewDelegate / Context Menu
 
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point  API_AVAILABLE(ios(13.0)) {
+    if ([self isManageSection:indexPath.section]) {
+        if (indexPath.row != 0) return nil;
+        return [UIContextMenuConfiguration configurationWithIdentifier:indexPath
+                                                       previewProvider:nil
+                                                        actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
+            NSMutableArray<UIMenuElement *> *actions = [NSMutableArray new];
+
+            // 降级：子菜单里可以切换接口
+            NSArray<NSString *> *sourceNames = [[ADStoreClient sharedInstance] sourceDisplayNames];
+            NSInteger current = [ADStoreClient sharedInstance].source;
+            NSMutableArray<UIAction *> *sourceActions = [NSMutableArray new];
+            for (NSInteger i = 0; i < (NSInteger)sourceNames.count; i++) {
+                NSString *title = sourceNames[i];
+                if (i == current) title = [title stringByAppendingString:@" ✓"];
+                UIAction *action = [UIAction actionWithTitle:title
+                                                      image:nil
+                                                 identifier:nil
+                                                    handler:^(__kindof UIAction * _Nonnull a) {
+                    [[ADStoreClient sharedInstance] selectSourceAtIndex:i];
+                    [self presentDowngradeList];
+                }];
+                [sourceActions addObject:action];
+            }
+            UIImage *downgradeIcon = [ADHelper sfSymbol:@"arrow.down.circle" pointSize:20];
+            UIMenu *downgradeMenu = [UIMenu menuWithTitle:@"降级版本"
+                                                   image:downgradeIcon
+                                              identifier:nil
+                                                 options:0
+                                               children:sourceActions];
+            [actions addObject:downgradeMenu];
+
+            // 彻底删除
+            UIImage *trashIcon = [ADHelper sfSymbol:@"trash.fill" pointSize:20];
+            UIAction *deleteAction = [UIAction actionWithTitle:@"彻底删除应用"
+                                                         image:trashIcon
+                                                    identifier:nil
+                                                       handler:^(__kindof UIAction * _Nonnull a) {
+                [self confirmAndDeleteApp];
+            }];
+            deleteAction.attributes = UIMenuElementAttributesDestructive;
+            [actions addObject:deleteAction];
+
+            return [UIMenu menuWithTitle:@"管理" children:actions];
+        }];
+    }
     if ([self isContainersSection:indexPath.section] || [self isAppGroupsSection:indexPath.section]) {
         UIContextMenuConfiguration *configuration = [UIContextMenuConfiguration configurationWithIdentifier:indexPath
                                                                                             previewProvider:nil
@@ -422,7 +468,6 @@
 - (void)showDestructiveConfirmationAlertWithTitle:(NSString *)title message:(NSString *)message confirmTitle:(NSString *)confirmTitle confirmHandler:(void(^)())confirmHandler {
     return [self showConfirmationAlertWithTitle:title message:message confirmTitle:confirmTitle confirmStyle:UIAlertActionStyleDestructive confirmHandler:confirmHandler];
 }
-
 - (void)showConfirmationAlertWithTitle:(NSString *)title message:(NSString *)message confirmTitle:(NSString *)confirmTitle confirmStyle:(UIAlertActionStyle)style confirmHandler:(void(^)())confirmHandler {
     UIAlertController *alertController = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alertController addAction:[UIAlertAction actionWithTitle:confirmTitle style:style handler:^(UIAlertAction * _Nonnull action) {
@@ -430,6 +475,100 @@
     }]];
     [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self.dataViewController presentViewController:alertController animated:YES completion:nil];
+}
+
+#pragma mark - 降级
+
+- (void)presentDowngradeList {
+    ADStoreClient *client = [ADStoreClient sharedInstance];
+    NSString *sourceName = [client sourceDisplayName];
+    NSString *bundleID = self.appData.bundleIdentifier ?: @"";
+    NSString *itemID = [self.appData storeItemID] ?: @"0";
+
+    UIAlertController *loading = [UIAlertController alertControllerWithTitle:@"正在查询版本"
+                                                                    message:[NSString stringWithFormat:@"数据源：%@", sourceName]
+                                                             preferredStyle:UIAlertControllerStyleAlert];
+    [self.dataViewController presentViewController:loading animated:YES completion:nil];
+
+    [client fetchVersionsForBundleID:bundleID itemID:itemID completion:^(NSArray<ADStoreVersion *> *versions, NSString *errorMessage) {
+        [loading dismissViewControllerAnimated:YES completion:^{
+            if (errorMessage.length > 0) {
+                [self showConfirmationAlertWithTitle:@"查询失败"
+                                             message:errorMessage
+                                        confirmTitle:@"好"
+                                       confirmStyle:UIAlertActionStyleCancel
+                                     confirmHandler:nil];
+                return;
+            }
+            [self presentVersionPicker:versions sourceName:sourceName];
+        }];
+    }];
+}
+
+- (void)presentVersionPicker:(NSArray<ADStoreVersion *> *)versions sourceName:(NSString *)sourceName {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"%@ · 共 %lu 个版本", sourceName, (unsigned long)versions.count]
+                                                                   message:@"选择要降级到的版本"
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+
+    NSInteger limit = MIN((NSInteger)versions.count, 40);
+    for (NSInteger i = 0; i < limit; i++) {
+        ADStoreVersion *v = versions[i];
+        NSString *title = v.date.length ? [NSString stringWithFormat:@"%@  (%@)", v.version, v.date] : v.version;
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            [self presentVersionDetail:v];
+        }]];
+    }
+    [sheet addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+
+    // iPad 适配
+    sheet.popoverPresentationController.sourceView = self.dataViewController.view;
+    sheet.popoverPresentationController.sourceRect = CGRectMake(CGRectGetMidX(self.dataViewController.view.bounds),
+                                                               CGRectGetMidY(self.dataViewController.view.bounds), 1, 1);
+    [self.dataViewController presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)presentVersionDetail:(ADStoreVersion *)version {
+    NSString *message = [NSString stringWithFormat:@"版本：%@\n日期：%@\n外部版本 ID：%@", version.version, version.date ?: @"未知", version.externalID.length ? version.externalID : @"无"];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"版本信息" message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"复制版本号" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [[UIPasteboard generalPasteboard] setString:version.version ?: @""];
+    }]];
+    if (version.externalID.length) {
+        [alert addAction:[UIAlertAction actionWithTitle:@"复制外部版本 ID" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            [[UIPasteboard generalPasteboard] setString:version.externalID];
+        }]];
+    }
+    [alert addAction:[UIAlertAction actionWithTitle:@"打开 App Store" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+        [self.appData openInAppStore];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
+    [self.dataViewController presentViewController:alert animated:YES completion:nil];
+}
+
+#pragma mark - 彻底删除
+
+- (void)confirmAndDeleteApp {
+    NSString *appName = self.appData.name ?: self.appData.bundleIdentifier;
+    [self showDestructiveConfirmationAlertWithTitle:@"彻底删除应用"
+                                           message:[NSString stringWithFormat:@"将卸载「%@」并删除其全部数据（含数据容器），不保留任何内容，且无法撤销。", appName]
+                                      confirmTitle:@"删除"
+                                    confirmHandler:^{
+        UIAlertController *loading = [UIAlertController alertControllerWithTitle:@"正在删除" message:appName preferredStyle:UIAlertControllerStyleAlert];
+        [self.dataViewController presentViewController:loading animated:YES completion:nil];
+        [self.appData deleteAppWithCompletion:^(BOOL success) {
+            [loading dismissViewControllerAnimated:YES completion:^{
+                if (success) {
+                    [self.dataViewController dismissAppDataControllerAnimated:YES completion:nil];
+                } else {
+                    [self showConfirmationAlertWithTitle:@"删除失败"
+                                                 message:@"系统拒绝了卸载请求，请确认应用存在且设备已越狱。"
+                                            confirmTitle:@"好"
+                                           confirmStyle:UIAlertActionStyleCancel
+                                         confirmHandler:nil];
+                }
+            }];
+        }];
+    }];
 }
 
 @end

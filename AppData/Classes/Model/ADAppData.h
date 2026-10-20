@@ -56,6 +56,12 @@
 
 - (BOOL)hasAppStoreApp;
 - (void)openInAppStore;
+- (NSString *)storeItemID;
+
+#pragma mark - Uninstall
+
+/// 彻底删除：卸载应用并清除其数据容器，不保留任何数据
+- (void)deleteAppWithCompletion:(void (^)(BOOL success))completion;
 
 #pragma mark - Permissions
 

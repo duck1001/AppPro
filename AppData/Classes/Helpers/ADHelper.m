@@ -87,7 +87,7 @@
 + (UIImage *)actionImage:(NSString *)symbolName fallback:(NSString *)fallbackName {
     UIImage *image = nil;
     if (@available(iOS 13.0, *)) {
-        image = [self sfSymbol:symbolName pointSize:26.0];
+        image = [self sfSymbol:symbolName pointSize:20.0];
     }
     return image ?: [self imageNamed:fallbackName];
 }
