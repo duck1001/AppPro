@@ -20,7 +20,7 @@
 @interface ADActionsBarView ()
 @property (nonatomic, strong) UIStackView *currentRow;
 @property (nonatomic, strong) NSMutableArray<ADActionButton *> *buttons;
-@property (nonatomic, strong) NSMutableArray *longPressHandlers;
+@property (nonatomic, strong) NSMutableDictionary<NSNumber *, ADActionBarBlock> *longPressHandlers;
 @end
 
 static const CGFloat kADRowHeight = 84.0;
@@ -49,7 +49,7 @@ static const CGFloat kADRowSpacing = 8.0;
         self.spacing = kADRowSpacing;
         self.backgroundColor = [UIColor clearColor];
         self.buttons = [NSMutableArray array];
-        self.longPressHandlers = [NSMutableArray array];
+        self.longPressHandlers = [NSMutableDictionary dictionary];
         [self addRow];
     }
     return self;
@@ -146,7 +146,7 @@ static const CGFloat kADRowSpacing = 8.0;
 
     [self.currentRow addArrangedSubview:view];
     [self.buttons addObject:view];
-    [self.longPressHandlers addObject:[NSNull null]];
+
 }
 
 - (void)setItemEnabled:(BOOL)enabled atIndex:(NSInteger)index {
@@ -215,16 +215,17 @@ static const CGFloat kADRowSpacing = 8.0;
 }
 
 - (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index {
-    if (index < 0 || index >= (NSInteger)self.longPressHandlers.count) return;
-    self.longPressHandlers[index] = [handler copy];
+    if (index < 0 || index >= (NSInteger)self.buttons.count) return;
+    if (handler) self.longPressHandlers[@(index)] = [handler copy];
+    else [self.longPressHandlers removeObjectForKey:@(index)];
 }
 
 - (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state != UIGestureRecognizerStateBegan) return;
     UIView *view = gesture.view;
     NSInteger index = [(NSArray *)self.buttons indexOfObject:view];
-    if (index == NSNotFound || index >= (NSInteger)self.longPressHandlers.count) return;
-    ADActionBarBlock handler = self.longPressHandlers[index];
+    if (index == NSNotFound) return;
+    ADActionBarBlock handler = self.longPressHandlers[@(index)];
     if (!handler) return;
     [[UISelectionFeedbackGenerator new] selectionChanged];
     handler();
