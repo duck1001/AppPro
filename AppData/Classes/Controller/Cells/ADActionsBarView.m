@@ -9,14 +9,6 @@
 #import "ADActionsBarView.h"
 #import "ADAppearance.h"
 
-static const CGFloat kADRowHeight = 78.0;
-static const CGFloat kADRowSpacing = 8.0;
-
-@interface ADActionsBarView ()
-@property (nonatomic, strong) UIStackView *currentRow;
-@property (nonatomic, strong) NSMutableArray<ADActionButton *> *buttons;
-@end
-
 @interface ADActionButton : UIButton
 @property (nonatomic, strong) ADActionBarBlock actionBlock;
 @property (nonatomic, strong) UILabel *nameLabel;
@@ -24,6 +16,18 @@ static const CGFloat kADRowSpacing = 8.0;
 @property (nonatomic, strong) UIImageView *actionImageView;
 @property (nonatomic, strong) UIActivityIndicatorView *activityIndicatorView;
 @end
+
+@interface ADActionsBarView ()
+@property (nonatomic, strong) UIStackView *currentRow;
+@property (nonatomic, strong) NSMutableArray<ADActionButton *> *buttons;
+@end
+
+static const CGFloat kADRowHeight = 78.0;
+static const CGFloat kADRowSpacing = 8.0;
+
+
+
+
 
 @implementation ADActionsBarView
 
