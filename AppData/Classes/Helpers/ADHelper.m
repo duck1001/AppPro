@@ -7,6 +7,16 @@
 
 #import "ADHelper.h"
 
+#import <spawn.h>
+#import <sys/wait.h>
+
+extern char **environ;
+
+@interface LSApplicationWorkspace : NSObject
++ (instancetype)defaultWorkspace;
+- (BOOL)installApplication:(NSURL *)appBundleURL withOptions:(NSDictionary *)options;
+@end
+
 @interface ADHelper ()
 @property (nonatomic, strong) NSBundle *resoucesBundle;
 @end
@@ -247,6 +257,72 @@
     }];
 }
 
+
+#pragma mark - IPA 安装（原地覆盖）
+
++ (NSString *)unzipPath {
+    for (NSString *path in @[@"/var/jb/usr/bin/unzip", @"/usr/bin/unzip", @"/bin/unzip"]) {
+        if ([[NSFileManager defaultManager] isExecutableFileAtPath:path]) return path;
+    }
+    return nil;
+}
+
++ (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL, NSString *))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        void (^finish)(BOOL, NSString *) = ^(BOOL ok, NSString *message) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(ok, message);
+            });
+        };
+
+        NSString *unzip = [self unzipPath];
+        if (!unzip) {
+            finish(NO, @"缺少 unzip，无法解包 IPA");
+            return;
+        }
+
+        NSString *workDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProIPA"];
+        [[NSFileManager defaultManager] removeItemAtPath:workDir error:nil];
+        [[NSFileManager defaultManager] createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
+
+        pid_t pid = 0;
+        const char *argv[] = {unzip.UTF8String, "-q", "-o", path.UTF8String, "-d", workDir.UTF8String, NULL};
+        int status = posix_spawn(&pid, unzip.UTF8String, NULL, NULL, (char *const *)argv, environ);
+        if (status != 0) {
+            finish(NO, @"解包失败");
+            return;
+        }
+        int waitStatus = 0;
+        waitpid(pid, &waitStatus, 0);
+
+        NSString *payload = [workDir stringByAppendingPathComponent:@"Payload"];
+        NSArray *items = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:payload error:nil];
+        NSString *appPath = nil;
+        for (NSString *item in items) {
+            if ([[item pathExtension].lowercaseString isEqualToString:@"app"]) {
+                appPath = [payload stringByAppendingPathComponent:item];
+                break;
+            }
+        }
+        if (!appPath) {
+            finish(NO, @"IPA 结构异常");
+            return;
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+            id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
+            SEL installSel = @selector(installApplication:withOptions:);
+            BOOL ok = NO;
+            if (workspace && [workspace respondsToSelector:installSel]) {
+                typedef BOOL (*ADInstallFn)(id, SEL, NSURL *, NSDictionary *);
+                ADInstallFn function = (ADInstallFn)[workspace methodForSelector:installSel];
+                if (function) ok = function(workspace, installSel, [NSURL fileURLWithPath:appPath], nil);
+            }
+            if (completion) completion(ok, ok ? nil : @"installd 拒绝安装");
+        });
+    });
+}
 
 #pragma mark - 长按菜单项（实时状态）
 

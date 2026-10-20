@@ -25,6 +25,9 @@
                                           completion:(void (^)(NSInteger count, unsigned long long bytes))completion;
 + (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger count, NSString *formattedSize))completion;
 
+/// 解包 .ipa 并原地覆盖安装（同一 bundle id，保留数据容器）
++ (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL success, NSString *errorMessage))completion;
+
 + (NSString *)formattedBytes:(unsigned long long)bytes;
 + (unsigned long long)sizeOfDirectory:(NSURL *)url;
 

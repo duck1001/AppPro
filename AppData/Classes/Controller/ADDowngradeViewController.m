@@ -49,14 +49,23 @@
 - (void)installLocalIPAAtIndex:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)self.localIPAs.count) return;
     NSString *path = self.localIPAs[index];
-    NSString *fileURLString = [NSURL fileURLWithPath:path].absoluteString;
-    NSString *encoded = [fileURLString stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"apple-magnifier://install?url=%@", encoded ?: fileURLString]];
-    if (!url || ![[UIApplication sharedApplication] canOpenURL:url]) {
-        [self presentSimpleAlert:@"需要 TrollStore" message:@"未检测到 TrollStore，无法直接安装 IPA。"];
-        return;
-    }
-    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+
+    // 1) 直接覆盖安装：解包后交给 installd，同 bundle id 原地替换，数据容器不动
+    [ADHelper installIPAAtPath:path completion:^(BOOL success, NSString *errorMessage) {
+        if (success) {
+            [self presentSimpleAlert:@"已开始安装" message:@"系统正在覆盖安装，完成后面板会自动刷新版本。"];
+            return;
+        }
+        // 2) installd 拒绝时退回 TrollStore
+        NSString *fileURLString = [NSURL fileURLWithPath:path].absoluteString;
+        NSString *encoded = [fileURLString stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
+        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"apple-magnifier://install?url=%@", encoded ?: fileURLString]];
+        if (url && [[UIApplication sharedApplication] canOpenURL:url]) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return;
+        }
+        [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"需要 AppSync Unified 或 TrollStore"];
+    }];
 }
 
 - (void)presentSimpleAlert:(NSString *)title message:(NSString *)message {
