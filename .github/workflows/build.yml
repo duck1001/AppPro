@@ -22,22 +22,19 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Install theos
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           brew install ldid xz
           git clone --depth 1 https://github.com/theos/theos.git $HOME/theos
-          # toolchain + vendor libs (sdk 由 sdks 仓库单独提供)
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)" || true
-          # vendor include/lib
-          curl -L https://github.com/theos/vendor/archive/refs/heads/master.tar.gz | tar xz --strip-components=1 -C $HOME/theos/vendor 2>/dev/null || (mkdir -p $HOME/theos/vendor && curl -L https://github.com/theos/vendor/archive/refs/heads/master.tar.gz | tar xz --strip-components=1 -C $HOME/theos/vendor)
           # dm.pl for new dpkg-deb
           sudo mkdir -p /usr/local/bin
           curl -L https://github.com/theos/dm.pl/raw/master/dm.pl -o /usr/local/bin/dm.pl
           sudo chmod +x /usr/local/bin/dm.pl
-          # SDK
-          curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
-          unzip -q master.zip -d $HOME/theos/sdks_tmp
-          mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
-          rm -rf master.zip $HOME/theos/sdks_tmp
+          # vendor (update-theos) + sdks（macOS runner 用 Xcode toolchain，无需下载）
+          export THEOS=$HOME/theos
+          $THEOS/bin/update-theos
+          $THEOS/bin/install-sdk latest
           echo "THEOS=$HOME/theos" >> $GITHUB_ENV
 
       - name: Patch roothide scheme
@@ -45,10 +42,13 @@ jobs:
         run: |
           cd $HOME/theos
           # roothide 官方 theos 分支覆盖（保留 vendor/sdks，覆盖 makefiles/bin）
-          git clone --depth 1 https://github.com/roothide/theos-roothide.git /tmp/theos-rh
+          git clone --depth 1 https://github.com/roothide/theos.git /tmp/theos-rh
           cp -R /tmp/theos-rh/makefiles $HOME/theos/
           cp -R /tmp/theos-rh/bin $HOME/theos/ 2>/dev/null || true
-          cp -R /tmp/theos-rh/sdks/* $HOME/theos/sdks/ 2>/dev/null || true
+          mkdir -p $HOME/theos/vendor/mod
+          cp -R /tmp/theos-rh/vendor/mod $HOME/theos/vendor/
+          cp -R /tmp/theos-rh/vendor/include $HOME/theos/vendor/ 2>/dev/null || true
+          cp -R /tmp/theos-rh/vendor/lib $HOME/theos/vendor/ 2>/dev/null || true
           echo "roothide scheme patched"
 
       - name: Build package (${{ matrix.scheme }})
