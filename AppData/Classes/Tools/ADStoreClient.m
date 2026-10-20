@@ -8,6 +8,20 @@
 
 #import <stdlib.h>
 
+#pragma mark - Safe value helpers
+
+static NSString *ADStoreString(id value) {
+    if ([value isKindOfClass:[NSString class]]) return value;
+    if ([value isKindOfClass:[NSNumber class]]) return [value stringValue];
+    return nil;
+}
+
+static long long ADStoreLongLong(id value) {
+    if ([value isKindOfClass:[NSNumber class]]) return [value longLongValue];
+    if ([value isKindOfClass:[NSString class]]) return strtoll([value UTF8String], NULL, 10);
+    return 0;
+}
+
 @implementation ADStoreVersion
 @end
 
@@ -108,6 +122,7 @@
     NSURLSessionDataTask *task = [self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSArray *versions = nil;
         NSString *failure = nil;
+        @try {
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
 
         if (error) {
@@ -119,14 +134,19 @@
             if (![json isKindOfClass:[NSDictionary class]]) {
                 failure = @"接口返回异常";
             } else {
-                NSInteger code = [[json objectForKey:@"code"] integerValue];
-                NSArray *rows = [json objectForKey:@"data"];
+                NSInteger code = (NSInteger)ADStoreLongLong(json[@"code"]);
+                NSArray *rows = json[@"data"];
                 if (code != 200) {
                     failure = [NSString stringWithFormat:@"接口错误 %ld", (long)code];
                 } else if ([rows isKindOfClass:[NSArray class]]) {
                     versions = [self parseRows:rows];
                 }
             }
+        }
+        } @catch (NSException *exception) {
+            NSLog(@"[AppPro] history parse failed: %@", exception);
+            versions = nil;
+            failure = @"数据解析失败";
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -169,8 +189,10 @@
         if (completion) completion(0);
         return;
     }
-    if (cache[bundleID]) {
-        if (completion) completion(cache[bundleID].unsignedLongLongValue);
+    NSNumber *cached = nil;
+    @synchronized (cache) { cached = cache[bundleID]; }
+    if (cached) {
+        if (completion) completion(cached.unsignedLongLongValue);
         return;
     }
 
@@ -178,19 +200,25 @@
     NSString *string = [NSString stringWithFormat:@"https://itunes.apple.com/lookup?bundleId=%@&country=cn", encoded ?: bundleID];
     NSURLSessionDataTask *task = [self.session dataTaskWithURL:[NSURL URLWithString:string] completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         unsigned long long trackID = 0;
-        if (data.length) {
-            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
-            if ([json isKindOfClass:[NSDictionary class]]) {
-                NSArray *results = json[@"results"];
-                if ([results isKindOfClass:[NSArray class]] && results.count) {
-                    id row = results.firstObject;
-                    if ([row isKindOfClass:[NSDictionary class]]) {
-                        trackID = [row[@"trackId"] unsignedLongLongValue];
+        @try {
+            if (data.length) {
+                id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+                if ([json isKindOfClass:[NSDictionary class]]) {
+                    NSArray *results = json[@"results"];
+                    if ([results isKindOfClass:[NSArray class]] && results.count) {
+                        id row = results.firstObject;
+                        if ([row isKindOfClass:[NSDictionary class]]) {
+                            trackID = (unsigned long long)ADStoreLongLong(row[@"trackId"]);
+                        }
                     }
                 }
             }
+        } @catch (NSException *exception) {
+            NSLog(@"[AppPro] itunes lookup failed: %@", exception);
         }
-        if (trackID) cache[bundleID] = @(trackID);
+        if (trackID) {
+            @synchronized (cache) { cache[bundleID] = @(trackID); }
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (completion) completion(trackID);
         });
@@ -203,10 +231,10 @@
     for (NSDictionary *row in rows) {
         if (![row isKindOfClass:[NSDictionary class]]) continue;
         ADStoreVersion *version = [ADStoreVersion new];
-        version.version = [row[@"bundle_version"] description];
-        version.externalID = [[row[@"external_identifier"] description] copy];
-        version.date = [row[@"created_at"] description];
-        version.size = [[row objectForKey:@"size"] longLongValue];
+        version.version = ADStoreString(row[@"bundle_version"]);
+        version.externalID = ADStoreString(row[@"external_identifier"]);
+        version.date = ADStoreString(row[@"created_at"]);
+        version.size = ADStoreLongLong(row[@"size"]);
         if (version.version.length) [versions addObject:version];
     }
     return versions;
