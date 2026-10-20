@@ -7,6 +7,7 @@
 //
 
 #import "ADRoothideManager.h"
+#import <notify.h>
 
 @implementation ADRoothideManager
 
