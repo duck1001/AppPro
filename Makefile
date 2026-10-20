@@ -13,6 +13,7 @@ AppPro_FILES = AppData/AppData.xm AppData/Classes/Controller/ADDataViewControlle
 AppPro_FRAMEWORKS = UIKit Foundation
 AppPro_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -include AppData/AppData-Prefix.pch -IAppData -IAppData/Classes/Controller -IAppData/Classes/Controller/Cells -IAppData/Classes/Controller/DataSource -IAppData/Classes/Helpers -IAppData/Classes/Model -IAppData/Classes/Presentation -IAppData/Classes/Tools -IAppData/Vendors/NRFileManager
 AppPro_PRIVATE_FRAMEWORKS =
+AppPro_LDFLAGS = -undefined dynamic_lookup
 
 BUNDLE_NAME = AppProPrefs
 AppProPrefs_FILES = AppProPrefs/ADPreferencesController.m AppProPrefs/Classes/ADPrefsHelper.m AppProPrefs/Classes/Cells/ADHeaderTableViewCell.m AppProPrefs/Classes/Cells/ADSwitchTableViewCell.m AppProPrefs/Classes/Controllers/ADSelectListTableViewController.m
