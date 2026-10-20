@@ -61,7 +61,7 @@ static const CGFloat kADRowSpacing = 6.0;
     row.axis = UILayoutConstraintAxisHorizontal;
     row.alignment = UIStackViewAlignmentFill;
     row.distribution = UIStackViewDistributionFillEqually;
-    row.spacing = 1;
+    row.spacing = 10;
     row.backgroundColor = [UIColor clearColor];
     [self addArrangedSubview:row];
     [row.heightAnchor constraintEqualToConstant:kADRowHeight].active = YES;

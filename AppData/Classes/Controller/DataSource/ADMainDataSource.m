@@ -204,7 +204,7 @@
                                        image:[ADHelper actionImage:@"hand.raised.slash" fallback:@"ResetPermissions"]
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
-                        [self showDestructiveConfirmationAlertWithTitle:@"重置权限" message:@"清除该应用的全部权限。" confirmTitle:@"重置" confirmHandler:^{
+                        [self showDestructiveConfirmationAlertWithTitle:@"重置权限" message:[self permissionsSummary] confirmTitle:@"重置" confirmHandler:^{
                             NSInteger itemIndex = 3;
                             [self.appData resetAllAppPermissions];
                             [weakActionsBar setDetail:@"已重置" forItemAtIndex:itemIndex];
@@ -216,13 +216,18 @@
                     }
                 }];
                 
-                // 版本管理
-                [actionsBar addItemWithTitle:@"版本管理"
+                // 降级
+                [actionsBar addItemWithTitle:@"降级"
                                       detail:self.appData.version
                                        image:[ADHelper actionImage:@"arrow.down.circle" fallback:@"OffloadApp"]
                                      handler:^{
                     [self presentDowngradeList];
                 }];
+
+                if (self.appData.installType == ADAppInstallTypeTrollStore) {
+                    [actionsBar setItemEnabled:NO atIndex:4];
+                    [actionsBar setDetail:@"不可用" forItemAtIndex:4];
+                }
 
                 // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除；系统应用不可删
                 BOOL keepData = [ADSettings uninstallKeepData];
@@ -381,13 +386,15 @@
 
             // 1) 版本管理
             UIImage *downgradeIcon = [ADHelper sfSymbol:@"arrow.down.circle" pointSize:20];
-            UIAction *versionAction = [UIAction actionWithTitle:@"版本管理"
-                                                          image:downgradeIcon
-                                                     identifier:nil
-                                                        handler:^(__kindof UIAction * _Nonnull a) {
-                [self presentDowngradeList];
-            }];
-            [actions addObject:versionAction];
+            if (self.appData.installType != ADAppInstallTypeTrollStore) {
+                UIAction *versionAction = [UIAction actionWithTitle:@"降级"
+                                                              image:downgradeIcon
+                                                         identifier:nil
+                                                            handler:^(__kindof UIAction * _Nonnull a) {
+                    [self presentDowngradeList];
+                }];
+                [actions addObject:versionAction];
+            }
 
             // 2) 彻底删除（系统应用不提供）
             if (self.appData.isRemovable) {
@@ -465,6 +472,56 @@
     }]];
     [alertController addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self.dataViewController presentViewController:alertController animated:YES completion:nil];
+}
+
+- (NSString *)permissionsSummary {
+    NSArray<NSDictionary *> *permissions = [self.appData getPermissions];
+    if (!permissions.count) return @"该应用没有可重置的权限。";
+
+    NSDictionary<NSString *, NSString *> *titles = @{
+        @"kTCCServiceCamera": @"相机",
+        @"kTCCServiceMicrophone": @"麦克风",
+        @"kTCCServicePhotos": @"照片",
+        @"kTCCServicePhotosAdd": @"写入照片",
+        @"kTCCServiceAddressBook": @"通讯录",
+        @"kTCCServiceContactsLimited": @"通讯录",
+        @"kTCCServiceContactsFull": @"通讯录",
+        @"kTCCServiceCalendar": @"日历",
+        @"kTCCServiceReminders": @"提醒事项",
+        @"kTCCServiceLocation": @"定位",
+        @"kTCCServiceBluetoothAlways": @"蓝牙",
+        @"kTCCServiceBluetoothPeripheral": @"蓝牙",
+        @"kTCCServiceMotion": @"运动与健身",
+        @"kTCCServiceUserTracking": @"跟踪",
+        @"kTCCServiceMediaLibrary": @"媒体库",
+        @"kTCCServiceSpeechRecognition": @"语音识别",
+        @"kTCCServiceSiri": @"Siri",
+        @"kTCCServiceFaceID": @"面容 ID",
+        @"kTCCServiceHealth": @"健康",
+        @"kTCCServicePasteboard": @"剪贴板",
+        @"kTCCServiceFocusStatus": @"专注状态",
+        @"kTCCServiceWillow": @"家庭",
+        @"kTCCServiceNearbyInteraction": @"邻近交互",
+    };
+
+    NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
+    for (NSDictionary *permission in permissions) {
+        for (id value in permission.allValues) {
+            if (![value isKindOfClass:[NSString class]]) continue;
+            NSString *title = titles[value];
+            if (title) [names addObject:title];
+        }
+    }
+
+    NSArray *list = names.array;
+    if (!list.count) return @"该应用没有可重置的权限。";
+
+    NSArray *shown = list.count > 6 ? [list subarrayWithRange:NSMakeRange(0, 6)] : list;
+    NSString *joined = [shown componentsJoinedByString:@"、"];
+    if (list.count > shown.count) {
+        joined = [NSString stringWithFormat:@"%@ 等 %lu 项", joined, (unsigned long)list.count];
+    }
+    return [NSString stringWithFormat:@"重置 %@。下次打开会重新询问授权。", joined];
 }
 
 #pragma mark - 降级

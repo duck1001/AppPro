@@ -374,7 +374,9 @@
     [self.appStoreButton setTintColor:secondaryLabelsColor];
     
     self.tableView.separatorColor = [ADAppearance.sharedInstance tableSeparatorColor];
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
     self.moreTableView.separatorColor = [ADAppearance.sharedInstance tableSeparatorColor];
+    self.moreTableView.separatorStyle = UITableViewCellSeparatorStyleNone;
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)collection {

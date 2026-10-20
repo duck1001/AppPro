@@ -472,6 +472,19 @@ extern char **environ;
     return [self applicationShortcutItemsForBundleIdentifier:nil];
 }
 
++ (BOOL)isSystemAppBundle:(NSString *)bundleIdentifier {
+    Class proxyClass = NSClassFromString(@"LSApplicationProxy");
+    id proxy = [proxyClass respondsToSelector:@selector(applicationProxyForIdentifier:)]
+        ? [proxyClass performSelector:@selector(applicationProxyForIdentifier:) withObject:bundleIdentifier]
+        : nil;
+    NSURL *bundleURL = [proxy respondsToSelector:@selector(bundleURL)] ? [proxy valueForKey:@"bundleURL"] : nil;
+    NSString *path = [bundleURL isKindOfClass:[NSURL class]] ? bundleURL.path : @"";
+    for (NSString *prefix in @[@"/System/", @"/Applications/", @"/var/jb/Applications/"]) {
+        if ([path hasPrefix:prefix]) return YES;
+    }
+    return NO;
+}
+
 + (NSArray *)applicationShortcutItemsForBundleIdentifier:(NSString *)bundleIdentifier {
     NSMutableArray *items = [NSMutableArray array];
 
@@ -484,7 +497,7 @@ extern char **environ;
                                               symbol:@"sparkles"]];
     }
 
-    if ([ADSettings shortcutRootHideEnabled] && bundleIdentifier.length && [self rootHideAvailable]) {
+    if ([ADSettings shortcutRootHideEnabled] && bundleIdentifier.length && [self rootHideAvailable] && ![self isSystemAppBundle:bundleIdentifier]) {
         BOOL blacklisted = [self isBlacklisted:bundleIdentifier];
         [items addObject:[self shortcutItemWithTitle:(blacklisted ? @"移出 RootHide 黑名单" : @"加入 RootHide 黑名单")
                                                 type:(blacklisted ? kSBApplicationShortcutBlacklistRemoveType : kSBApplicationShortcutBlacklistAddType)

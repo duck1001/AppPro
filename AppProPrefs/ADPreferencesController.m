@@ -151,6 +151,9 @@
             cell.textLabel.text = @"作者";
             [self applySymbol:@"person.crop.circle.fill" toCell:cell];
             cell.detailTextLabel.text = @"Milkyway";
+            cell.detailTextLabel.textColor = [UIColor systemBlueColor];
+            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+            cell.accessoryType = UITableViewCellAccessoryNone;
         } else {
             cell.textLabel.text = @"版本";
             [self applySymbol:@"number.circle.fill" toCell:cell];
@@ -188,6 +191,12 @@
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 5 && indexPath.row == 0) {
+        NSURL *url = [NSURL URLWithString:@"https://qm.qq.com/q/oa0dRWJb34"];
+        if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+        return;
+    }
+
     if (indexPath.section == 2 && indexPath.row == 0) {
         UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
         NSInteger current = [ADSettings storeSource];
