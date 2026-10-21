@@ -38,10 +38,6 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 - (void)fetchVersionsFromAgzyForTrackID:(unsigned long long)trackID
                              completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;
 
-/// iTunes lookup 轮询各地区拿 trackId
-+ (void)resolveTrackIDWithBundleID:(NSString *)bundleID
-                        completion:(void (^)(unsigned long long trackID))completion;
-
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
                           itemID:(NSString *)itemID
                       completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;
