@@ -287,6 +287,58 @@
     return cell;
 }
 
+- (void)installIPAFileAtPath:(NSString *)path version:(NSString *)version {
+    [ADHelper installIPAAtPath:path completion:^(BOOL success, NSString *errorMessage) {
+        if (success) {
+            [self presentSimpleAlert:@"降级完成" message:[NSString stringWithFormat:@"已覆盖安装 %@，数据保留。", version ?: @""]];
+        } else {
+            [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"系统拒绝安装"];
+        }
+    }];
+}
+
+- (void)installIPAFromURLString:(NSString *)string version:(NSString *)version {
+    NSURL *url = [NSURL URLWithString:string];
+    if (!url || !url.scheme.length) {
+        [self presentSimpleAlert:@"无法降级" message:@"下载链接无效"];
+        return;
+    }
+    [ADHelper downloadAndInstallIPAFromURL:url progress:nil completion:^(BOOL success, NSString *errorMessage) {
+        if (success) {
+            [self presentSimpleAlert:@"降级完成" message:[NSString stringWithFormat:@"已覆盖安装 %@，数据保留。", version ?: @""]];
+        } else {
+            [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"下载或安装失败"];
+        }
+    }];
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    [tableView deselectRowAtIndexPath:indexPath animated:YES];
+    if (indexPath.section == 1) {
+        [self installLocalIPAAtIndex:indexPath.row];
+        return;
+    }
+    if (self.loading || self.errorMessage.length || indexPath.row >= (NSInteger)self.versions.count) return;
+
+    ADStoreVersion *v = self.versions[indexPath.row];
+
+    // 就地降级：不跳 App Store、不弹密码
+    NSString *ipaPath = self.IPAForVersion[v.version];
+    if (ipaPath.length) {
+        [self installIPAFileAtPath:ipaPath version:v.version];
+        return;
+    }
+
+    NSString *directURL = [ADStoreClient downloadURLForVersion:v trackID:[self.appData storeItemID]];
+    if (directURL.length) {
+        [self installIPAFromURLString:directURL version:v.version];
+        return;
+    }
+
+    [self presentSimpleAlert:@"暂无安装方式"
+                     message:@"该版本没有可用 IPA，请把 .ipa 放进 Documents 或长按本行粘贴直链。"];
+}
+
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
     if (indexPath.section != 0 || self.loading || self.errorMessage.length) return nil;
     if (indexPath.row >= (NSInteger)self.versions.count) return nil;
