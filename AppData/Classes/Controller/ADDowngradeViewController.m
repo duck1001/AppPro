@@ -309,9 +309,7 @@
         return;
     }
 
-    // 三个源都不提供 IPA 下载，点版本无法自动取包；
-    // 有本地 IPA 才能直接装，否则引导长按粘贴直链
-    [self promptIPAURLForVersion:v];
+    // 没有本地 IPA：无包可装，静默返回（长按行可粘贴直链）
 }
 
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
