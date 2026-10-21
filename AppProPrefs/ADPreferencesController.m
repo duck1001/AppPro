@@ -145,7 +145,7 @@
         if (indexPath.row == 0) {
             cell.textLabel.text = @"作者";
             [self applySymbol:@"person.crop.circle.fill" toCell:cell];
-            cell.detailTextLabel.text = @"Milkyway";
+            cell.detailTextLabel.text = @"Milkway";
             cell.detailTextLabel.textColor = [UIColor systemBlueColor];
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.accessoryType = UITableViewCellAccessoryNone;
