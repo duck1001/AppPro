@@ -10,6 +10,7 @@
 typedef NS_ENUM(NSInteger, ADStoreSource) {
     ADStoreSourceBilin = 0,   // 默认
     ADStoreSourceIosDump = 1,
+    ADStoreSourceAgzy = 2,
 };
 
 @interface ADStoreVersion : NSObject
@@ -33,6 +34,14 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 - (void)selectSourceAtIndex:(NSInteger)index;
 
 /// bundleID: 用于 bilin 接口；itemID: 用于 iosdump 接口（App Store 数字 ID）
+/// 第三源：app.agzy.cn（POST appid=%lld）
+- (void)fetchVersionsFromAgzyForTrackID:(unsigned long long)trackID
+                             completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;
+
+/// iTunes lookup 轮询各地区拿 trackId
++ (void)resolveTrackIDWithBundleID:(NSString *)bundleID
+                        completion:(void (^)(unsigned long long trackID))completion;
+
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
                           itemID:(NSString *)itemID
                       completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;

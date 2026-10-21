@@ -287,6 +287,13 @@
     return nil;
 }
 
+- (NSString *)accountMismatchMessage {
+    NSString *purchase = [self purchaseAccount];
+    NSString *current = [ADAppData currentStoreAccount];
+    if (!purchase.length || !current.length || [purchase isEqualToString:current]) return nil;
+    return [NSString stringWithFormat:@"购买者 %@，当前登录 %@。请在 App Store 切换到购买账号后重试。", purchase, current];
+}
+
 #pragma mark - Uninstall
 
 - (void)deleteAppWithCompletion:(void (^)(BOOL))completion {

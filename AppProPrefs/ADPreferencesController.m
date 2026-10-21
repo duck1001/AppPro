@@ -114,7 +114,7 @@
             cell.textLabel.text = @"降级接口";
             [self applySymbol:@"network" toCell:cell];
             ADStoreSource source = (ADStoreSource)[ADSettings storeSource];
-            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][source == ADStoreSourceIosDump ? 1 : 0];
+            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][source == ADStoreSourceIosDump ? 1 : (source == ADStoreSourceAgzy ? 2 : 0)];
         } else {
             cell.textLabel.text = @"卸载方式";
             [self applySymbol:@"trash.circle.fill" toCell:cell];
@@ -204,14 +204,14 @@
         NSInteger current = [ADSettings storeSource];
         ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
                                                                                                            title:@"降级接口"
-                                                                                                           items:@[@"bilin", @"iosdump"]
-                                                                                                          values:@[@"0", @"1"]
+                                                                                                           items:@[@"bilin", @"iosdump", @"agzy"]
+                                                                                                          values:@[@"0", @"1", @"2"]
                                                                                                     currentValue:[NSString stringWithFormat:@"%ld", (long)current]
                                                                                                  popViewOnSelect:YES
                                                                                                      changeBlock:^(NSString *value) {
             NSInteger index = [value integerValue];
             [[ADStoreClient sharedInstance] selectSourceAtIndex:index];
-            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][index == 1 ? 1 : 0];
+            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][index];
             [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
         }];
         [self.navigationController pushViewController:listController animated:YES];
@@ -224,7 +224,7 @@
         ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
                                                                                                            title:@"卸载方式"
                                                                                                            items:@[@"彻底删除（含数据）", @"保留数据"]
-                                                                                                          values:@[@"0", @"1"]
+                                                                                                          values:@[@"0", @"1", @"2"]
                                                                                                     currentValue:(keep ? @"1" : @"0")
                                                                                                  popViewOnSelect:YES
                                                                                                      changeBlock:^(NSString *value) {

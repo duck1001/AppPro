@@ -76,6 +76,9 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 /// 当前 App Store 登录账号（来自 com.apple.AppStore 偏好，可能为 nil）
 + (NSString *)currentStoreAccount;
 
+/// 归属校验：购买者 vs 当前登录账号；返回 nil 表示一致或无法判定
+- (NSString *)accountMismatchMessage;
+
 #pragma mark - Uninstall
 
 /// 卸载应用

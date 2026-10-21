@@ -357,6 +357,24 @@
         return;
     }
 
+    // 归属校验：账号不匹配提示先切换
+    NSString *mismatch = [self.appData accountMismatchMessage];
+    if (mismatch.length) {
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"账号不匹配"
+                                                                       message:mismatch
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"打开 App Store 换号" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            NSURL *url = [NSURL URLWithString:@"itms-apps://apps.apple.com/account"];
+            if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+        }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"仍然继续" style:UIAlertActionStyleCancel handler:nil]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"从链接安装" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            [self promptIPAURLForVersion:v];
+        }]];
+        [self presentViewController:alert animated:YES completion:nil];
+        return;
+    }
+
     // 没有本地 IPA：交给 App Store 用 externalVersionId 拉指定版本
     // 密码 / 面容由系统弹出，我们不碰凭证
     [self requestStoreVersion:v];

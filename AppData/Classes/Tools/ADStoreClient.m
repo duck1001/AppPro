@@ -70,11 +70,11 @@ static long long ADStoreLongLong(id value) {
 }
 
 - (NSArray<NSString *> *)sourceDisplayNames {
-    return @[@"bilin", @"iosdump"];
+    return @[@"bilin", @"iosdump", @"agzy"];
 }
 
 - (void)selectSourceAtIndex:(NSInteger)index {
-    if (index < 0 || index > 1) return;
+    if (index < 0 || index > 2) return;
     self.source = (ADStoreSource)index;
 }
 
@@ -85,6 +85,7 @@ static long long ADStoreLongLong(id value) {
 // 两者都只认 App Store 数字 trackId，不接受 bundle id；都不带查询参数
 - (NSURL *)URLForSource:(ADStoreSource)source trackID:(unsigned long long)trackID {
     if (trackID == 0) return nil;
+    if (source == ADStoreSourceAgzy) return nil;  // POST 接口单独走
     NSString *host = source == ADStoreSourceIosDump ? @"https://iosdump.apdoilaan.work" : @"https://apis.bilin.eu.org";
     NSString *string = [NSString stringWithFormat:@"%@/history/%llu", host, trackID];
     return [NSURL URLWithString:string];
@@ -95,6 +96,18 @@ static long long ADStoreLongLong(id value) {
                       completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
     unsigned long long trackID = itemID.length ? strtoull(itemID.UTF8String, NULL, 10) : 0;
     if ([self isValidTrackID:trackID]) {
+        if (self.source == ADStoreSourceAgzy) {
+            [self fetchVersionsFromAgzyForTrackID:trackID completion:^(NSArray<ADStoreVersion *> *versions, NSString *error) {
+                if (versions.count) {
+                    self.usedSourceName = @"agzy";
+                    if (completion) completion(versions, nil);
+                    return;
+                }
+                // agzy 挂了退 bilin / iosdump
+                [self fetchVersionsFromSource:ADStoreSourceBilin trackID:trackID fallback:YES completion:completion];
+            }];
+            return;
+        }
         [self fetchVersionsFromSource:self.source trackID:trackID fallback:YES completion:completion];
         return;
     }
@@ -107,6 +120,49 @@ static long long ADStoreLongLong(id value) {
         }
         [self fetchVersionsFromSource:self.source trackID:resolved fallback:YES completion:completion];
     }];
+}
+
+- (void)fetchVersionsFromAgzyForTrackID:(unsigned long long)trackID
+                             completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
+    NSURL *url = [NSURL URLWithString:@"https://app.agzy.cn/searchVersion"];
+    if (!url || trackID == 0) {
+        if (completion) completion(@[], @"无效的应用 ID");
+        return;
+    }
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
+    request.HTTPMethod = @"POST";
+    [request setValue:@"application/x-www-form-urlencoded" forHTTPHeaderField:@"Content-Type"];
+    request.HTTPBody = [[NSString stringWithFormat:@"appid=%llu", trackID] dataUsingEncoding:NSUTF8StringEncoding];
+    request.timeoutInterval = 15;
+
+    NSURLSessionDataTask *task = [self.session dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSArray *versions = nil;
+        NSString *failure = nil;
+        @try {
+            NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+            if (error) {
+                failure = error.localizedDescription.length ? error.localizedDescription : @"网络错误";
+            } else if (status >= 400) {
+                failure = [NSString stringWithFormat:@"HTTP %ld", (long)status];
+            } else {
+                id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+                if ([json isKindOfClass:[NSDictionary class]]) {
+                    id rows = json[@"data"] ?: json[@"result"] ?: json[@"list"];
+                    if ([rows isKindOfClass:[NSArray class]]) {
+                        versions = [self parseRows:rows];
+                    }
+                }
+                if (!versions.count) failure = @"无历史版本";
+            }
+        } @catch (NSException *exception) {
+            NSLog(@"[AppPro] agzy parse failed: %@", exception);
+            failure = @"数据解析失败";
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(versions, failure);
+        });
+    }];
+    [task resume];
 }
 
 - (void)fetchVersionsFromSource:(ADStoreSource)source
@@ -157,16 +213,24 @@ static long long ADStoreLongLong(id value) {
                 return;
             }
 
-            // 当前接口没数据：换另一个再试一次
-            ADStoreSource other = source == ADStoreSourceIosDump ? ADStoreSourceBilin : ADStoreSourceIosDump;
+            // 当前接口没数据：依次换下一个（0→1→2→0）
             if (fallback) {
-                [self fetchVersionsFromSource:other trackID:trackID fallback:NO completion:^(NSArray<ADStoreVersion *> *fallbackVersions, NSString *fallbackError) {
-                    if (fallbackVersions.count) {
-                        if (completion) completion(fallbackVersions, nil);
-                    } else if (completion) {
-                        completion(@[], failure.length ? failure : @"无历史版本");
-                    }
-                }];
+                ADStoreSource next = (source + 1) % 3;
+                void (^finish)(NSArray *, NSString *) = ^(NSArray *fallbackVersions, NSString *fallbackError) {
+                    if (completion) completion(fallbackVersions, failure.length ? failure : fallbackError);
+                };
+                if (next == ADStoreSourceAgzy) {
+                    [self fetchVersionsFromAgzyForTrackID:trackID completion:^(NSArray<ADStoreVersion *> *versions, NSString *error) {
+                        if (versions.count) {
+                            self.usedSourceName = @"agzy";
+                            finish(versions, nil);
+                        } else {
+                            finish(@[], error);
+                        }
+                    }];
+                } else {
+                    [self fetchVersionsFromSource:next trackID:trackID fallback:NO completion:finish];
+                }
             } else if (completion) {
                 completion(@[], failure.length ? failure : @"无历史版本");
             }
@@ -231,10 +295,22 @@ static long long ADStoreLongLong(id value) {
     for (NSDictionary *row in rows) {
         if (![row isKindOfClass:[NSDictionary class]]) continue;
         ADStoreVersion *version = [ADStoreVersion new];
-        version.version = ADStoreString(row[@"bundle_version"]);
-        version.externalID = ADStoreString(row[@"external_identifier"]);
-        version.date = ADStoreString(row[@"created_at"]);
+        version.version = ADStoreString(row[@"bundle_version"]) ?: ADStoreString(row[@"version"]);
+        version.externalID = ADStoreString(row[@"external_identifier"]) ?: ADStoreString(row[@"versionId"]);
+        version.date = ADStoreString(row[@"created_at"]) ?: ADStoreString(row[@"createTime"]);
         version.size = ADStoreLongLong(row[@"size"]);
+        if (!version.size && [ADStoreString(row[@"size"]) isKindOfClass:[NSString class]]) {
+            // "922.3 MB" 之类的字符串粗解析
+            NSString *text = ADStoreString(row[@"size"]);
+            NSScanner *scanner = [NSScanner scannerWithString:text];
+            double value = 0;
+            if ([scanner scanDouble:&value]) {
+                if ([text.lowercaseString containsString:@"mb"]) version.size = (long long)(value * 1024 * 1024);
+                else if ([text.lowercaseString containsString:@"gb"]) version.size = (long long)(value * 1024 * 1024 * 1024);
+                else if ([text.lowercaseString containsString:@"kb"]) version.size = (long long)(value * 1024);
+                else version.size = (long long)value;
+            }
+        }
         if (version.version.length) [versions addObject:version];
     }
     return versions;
