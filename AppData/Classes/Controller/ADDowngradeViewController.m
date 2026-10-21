@@ -98,6 +98,12 @@
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+- (void)presentSimpleAlert:(NSString *)title message:(NSString *)message {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)promptIPAURLForVersion:(ADStoreVersion *)version {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"安装 %@", version.version]
                                                                    message:@"粘贴该版本的 .ipa 直链，下载后原地覆盖安装，数据保留。"
@@ -326,28 +332,6 @@
                 [self presentSimpleAlert:@"获取失败" message:@"该版本没有可用的 IPA 下载源，请使用本地 IPA 或长按粘贴直链。"];
             }
         }];
-    }];
-}
-
-- (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
-    if (indexPath.section != 0 || self.loading || self.errorMessage.length) return nil;
-    if (indexPath.row >= (NSInteger)self.versions.count) return nil;
-    ADStoreVersion *v = self.versions[indexPath.row];
-
-    return [UIContextMenuConfiguration configurationWithIdentifier:indexPath previewProvider:nil actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
-        UIAction *linkAction = [UIAction actionWithTitle:@"粘贴 IPA 链接安装"
-                                                   image:[ADHelper sfSymbol:@"link" pointSize:18]
-                                              identifier:nil
-                                                 handler:^(__kindof UIAction * _Nonnull action) {
-            [self promptIPAURLForVersion:v];
-        }];
-        UIAction *copyAction = [UIAction actionWithTitle:@"复制版本 ID"
-                                                   image:[ADHelper sfSymbol:@"doc.on.doc" pointSize:18]
-                                              identifier:nil
-                                                 handler:^(__kindof UIAction * _Nonnull action) {
-            [[UIPasteboard generalPasteboard] setString:v.externalID.length ? v.externalID : (v.version ?: @"")];
-        }];
-        return [UIMenu menuWithTitle:[NSString stringWithFormat:@"版本 %@", v.version] children:@[linkAction, copyAction]];
     }];
 }
 

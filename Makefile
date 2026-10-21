@@ -21,7 +21,7 @@ AppProPrefs_FRAMEWORKS = UIKit Foundation
 AppProPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -IAppData -IAppData/Classes/Helpers -IAppData/Classes/Model -IAppData/Classes/Tools -IAppProPrefs -IAppProPrefs/Classes -IAppProPrefs/Classes/Cells -IAppProPrefs/Classes/Controllers
 AppProPrefs_INSTALL_PATH = /Library/PreferenceBundles
 AppProPrefs_RESOURCE_FILES = AppProPrefs/Info.plist AppProPrefs/icon.png AppProPrefs/icon@2x.png AppProPrefs/icon@3x.png
-AppProPrefs_LDFLAGS = -undefined dynamic_lookup
+AppProPrefs_LDFLAGS = -lz -undefined dynamic_lookup
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/bundle.mk
