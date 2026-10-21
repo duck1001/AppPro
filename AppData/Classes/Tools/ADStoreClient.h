@@ -33,6 +33,9 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 - (NSArray <NSString *> *)sourceDisplayNames;
 - (void)selectSourceAtIndex:(NSInteger)index;
 
+/// 清掉上次实际使用的源（切换 App 时调用）
+- (void)resetSessionState;
+
 /// bundleID: 用于 bilin 接口；itemID: 用于 iosdump 接口（App Store 数字 ID）
 /// 第三源：app.agzy.cn（POST appid=%lld）
 - (void)fetchVersionsFromAgzyForTrackID:(unsigned long long)trackID

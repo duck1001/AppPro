@@ -95,6 +95,10 @@ static long long ADStoreLongLong(id value) {
     return [NSURL URLWithString:string];
 }
 
+- (void)resetSessionState {
+    self.usedSourceName = nil;
+}
+
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
                           itemID:(NSString *)itemID
                       completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
@@ -220,8 +224,9 @@ static long long ADStoreLongLong(id value) {
             // 当前接口没数据：依次换下一个（0→1→2→0）
             if (fallback) {
                 ADStoreSource next = (source + 1) % 3;
+                NSString *carried = failure;
                 void (^finish)(NSArray *, NSString *) = ^(NSArray *fallbackVersions, NSString *fallbackError) {
-                    if (completion) completion(fallbackVersions, failure.length ? failure : fallbackError);
+                    if (completion) completion(fallbackVersions, carried.length ? carried : fallbackError);
                 };
                 if (next == ADStoreSourceAgzy) {
                     [self fetchVersionsFromAgzyForTrackID:trackID completion:^(NSArray<ADStoreVersion *> *versions, NSString *error) {
@@ -233,7 +238,8 @@ static long long ADStoreLongLong(id value) {
                         }
                     }];
                 } else {
-                    [self fetchVersionsFromSource:next trackID:trackID fallback:NO completion:finish];
+                    // fallback 继续为 YES，直到三个源都试完
+                    [self fetchVersionsFromSource:next trackID:trackID fallback:(next != source) completion:finish];
                 }
             } else if (completion) {
                 completion(@[], failure.length ? failure : @"无历史版本");

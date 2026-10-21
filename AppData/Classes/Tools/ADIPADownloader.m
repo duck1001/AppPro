@@ -63,8 +63,6 @@
             failure = error.localizedDescription ?: @"网络错误";
         } else if (status >= 400) {
             failure = [NSString stringWithFormat:@"HTTP %ld", (long)status];
-        } else if (![mime containsString:@"zip"]) {
-            failure = [NSString stringWithFormat:@"返回类型异常（%@）", mime.length ? mime : @"未知"];
         }
         if (failure) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -73,6 +71,7 @@
             return;
         }
 
+        // 不信任 MIME：一律落盘后按 ZIP 结构判定
         NSString *target = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"AppProCandidate%ld.ipa", (long)index]];
         NSFileManager *manager = [NSFileManager defaultManager];
         [manager removeItemAtPath:target error:nil];
@@ -86,10 +85,11 @@
         }
 
         // 内容校验：必须能解出 Payload/*.app/Info.plist
-        BOOL valid = [ADZipArchive extractArchiveAtPath:target
-                                            toDirectory:[NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProValidate"]
-                                          matchingName:@"Info.plist"
-                                                 error:nil];
+        NSString *validateDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProValidate"];
+        [[NSFileManager defaultManager] removeItemAtPath:validateDir error:nil];
+        BOOL valid = [ADZipArchive extractArchiveAtPath:target toDirectory:validateDir matchingName:@"Info.plist" error:nil]
+                  && [[NSFileManager defaultManager] contentsOfDirectoryAtPath:[validateDir stringByAppendingPathComponent:@"Payload"] error:nil].count > 0;
+        [[NSFileManager defaultManager] removeItemAtPath:validateDir error:nil];
         if (!valid) {
             [manager removeItemAtPath:target error:nil];
             dispatch_async(dispatch_get_main_queue(), ^{

@@ -122,7 +122,10 @@ static uint32_t ADRead32(const uint8_t *p) { return (uint32_t)(p[0] | (p[1] << 8
             continue;
         }
 
-        NSString *target = [destination stringByAppendingPathComponent:entryName];
+        NSString *target = [destination stringByAppendingPathComponent:entryName].stringByStandardizingPath;
+        NSString *root = destination.stringByStandardizingPath;
+        if (![target hasPrefix:root]) continue;   // 阻断 ../ 路径穿越
+
         NSString *parent = [target stringByDeletingLastPathComponent];
         [manager createDirectoryAtPath:parent withIntermediateDirectories:YES attributes:nil error:nil];
         if ([output writeToFile:target atomically:YES]) extractedAny = YES;

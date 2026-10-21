@@ -346,61 +346,6 @@ extern char **environ;
     });
 }
 
-+ (void)downloadAndInstallIPAFromURL:(NSURL *)url
-                            progress:(void (^)(double))progress
-                          completion:(void (^)(BOOL, NSString *))completion {
-    if (!url) {
-        if (completion) completion(NO, @"链接无效");
-        return;
-    }
-    static NSURLSession *session = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        config.timeoutIntervalForRequest = 30;
-        config.timeoutIntervalForResource = 600;
-        session = [NSURLSession sessionWithConfiguration:config];
-    });
-
-    NSURLSessionDownloadTask *task = [session downloadTaskWithURL:url completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
-        if (error || !location) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(NO, error.localizedDescription ?: @"下载失败");
-            });
-            return;
-        }
-        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 200;
-        if (status >= 400) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(NO, [NSString stringWithFormat:@"HTTP %ld", (long)status]);
-            });
-            return;
-        }
-
-        NSString *target = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProDownload.ipa"];
-        NSFileManager *manager = [NSFileManager defaultManager];
-        [manager removeItemAtPath:target error:nil];
-        NSError *moveError = nil;
-        [manager moveItemAtURL:location toURL:[NSURL fileURLWithPath:target] error:&moveError];
-        if (moveError) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(NO, @"保存失败");
-            });
-            return;
-        }
-
-        [self installIPAAtPath:target completion:^(BOOL ok, NSString *message) {
-            [manager removeItemAtPath:target error:nil];
-            if (completion) completion(ok, message);
-        }];
-    }];
-
-    if (progress) {
-        // 粗略进度：用 expectedContentLength 不方便，交给调用方做不确定态
-    }
-    [task resume];
-}
-
 #pragma mark - 长按菜单项（实时状态）
 
 + (NSString *)bundleIdentifierForIconView:(id)iconView {

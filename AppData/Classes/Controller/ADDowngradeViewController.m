@@ -160,6 +160,7 @@
 #pragma mark - 拉取版本
 
 - (void)reload {
+    [[ADStoreClient sharedInstance] resetSessionState];
     [self reloadLocalIPAs];
     self.loading = YES;
     self.errorMessage = nil;
@@ -282,21 +283,29 @@
         return;
     }
 
-    // 依次尝试各源的下载端点，拿到有效 IPA 就地覆盖安装
-    NSArray<NSString *> *urls = [ADIPADownloader candidateURLsForVersion:v trackID:[self.appData storeItemID]];
-    if (!urls.count) return;
+    // 商店下单：走 Apple 自己的下载链路装指定历史版本（覆盖安装，数据保留）
+    [ADStoreInstaller installTrackID:[self.appData storeItemID]
+                          externalID:v.externalID
+                            bundleID:self.appData.bundleIdentifier
+                          completion:^(BOOL success, NSString *errorMessage) {
+        if (success) return;
+        [self downloadFromSourcesForVersion:v];
+    }];
+}
 
-    UIAlertController *hud = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"正在获取 %@…", v.version] message:nil preferredStyle:UIAlertControllerStyleAlert];
-    [self presentViewController:hud animated:YES completion:nil];
+- (void)downloadFromSourcesForVersion:(ADStoreVersion *)v {
+    NSArray<NSString *> *urls = [ADIPADownloader candidateURLsForVersion:v trackID:[self.appData storeItemID]];
+    if (!urls.count) {
+        [self presentSimpleAlert:@"获取失败" message:@"该版本没有可用的下载源。"];
+        return;
+    }
 
     [ADIPADownloader downloadFirstValidIPAFromURLs:urls completion:^(NSString *validPath, NSString *errorMessage) {
-        [hud dismissViewControllerAnimated:YES completion:^{
-            if (validPath.length) {
-                [self installIPAFileAtPath:validPath version:v.version];
-            } else {
-                [self presentSimpleAlert:@"获取失败" message:@"该版本没有可用的 IPA 下载源，请使用本地 IPA 或长按粘贴直链。"];
-            }
-        }];
+        if (validPath.length) {
+            [self installIPAFileAtPath:validPath version:v.version];
+        } else {
+            [self presentSimpleAlert:@"获取失败" message:@"该版本没有可用的下载源，请把 .ipa 放进 Documents 后重试。"];
+        }
     }];
 }
 
