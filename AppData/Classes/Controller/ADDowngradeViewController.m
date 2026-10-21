@@ -309,7 +309,24 @@
         return;
     }
 
-    // 没有本地 IPA：无包可装，静默返回（长按行可粘贴直链）
+    // 依次尝试各源的下载端点，拿到有效 IPA 就地覆盖安装
+    NSArray<NSString *> *urls = [ADStoreClient candidateDownloadURLsForVersion:v trackID:[self.appData storeItemID]];
+    if (!urls.count) return;
+
+    UIAlertController *hud = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"正在获取 %@…", v.version] message:nil preferredStyle:UIAlertControllerStyleAlert];
+    [self presentViewController:hud animated:YES completion:nil];
+
+    [ADStoreClient downloadFirstValidIPAFromURLs:urls
+                                        progress:nil
+                                      completion:^(NSString *validPath, NSString *errorMessage) {
+        [hud dismissViewControllerAnimated:YES completion:^{
+            if (validPath.length) {
+                [self installIPAFileAtPath:validPath version:v.version];
+            } else {
+                [self presentSimpleAlert:@"获取失败" message:(errorMessage.length ? errorMessage : @"该版本没有可用下载")];
+            }
+        }];
+    }];
 }
 
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
