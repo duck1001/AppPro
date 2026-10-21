@@ -16,7 +16,7 @@ AppPro_PRIVATE_FRAMEWORKS =
 AppPro_LDFLAGS = -lz -undefined dynamic_lookup
 
 BUNDLE_NAME = AppProPrefs
-AppProPrefs_FILES = AppProPrefs/ADPreferencesController.m AppData/Classes/Helpers/ADSettings.m AppData/Classes/Tools/ADStoreClient.m AppProPrefs/Classes/ADPrefsHelper.m AppProPrefs/Classes/Cells/ADHeaderTableViewCell.m AppProPrefs/Classes/Cells/ADSwitchTableViewCell.m AppProPrefs/Classes/Controllers/ADSelectListTableViewController.m
+AppProPrefs_FILES = AppProPrefs/ADPreferencesController.m AppData/Classes/Helpers/ADSettings.m AppData/Classes/Tools/ADStoreClient.m AppProPrefs/Classes/ADPrefsHelper.m AppProPrefs/Classes/Cells/ADHeaderTableViewCell.m AppProPrefs/Classes/Cells/ADSwitchTableViewCell.m AppProPrefs/Classes/Controllers/ADSelectListTableViewController.m AppProPrefs/Classes/Controllers/ADStoreSettingsViewController.m
 AppProPrefs_FRAMEWORKS = UIKit Foundation
 AppProPrefs_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -IAppData -IAppData/Classes/Helpers -IAppData/Classes/Model -IAppData/Classes/Tools -IAppProPrefs -IAppProPrefs/Classes -IAppProPrefs/Classes/Cells -IAppProPrefs/Classes/Controllers
 AppProPrefs_INSTALL_PATH = /Library/PreferenceBundles

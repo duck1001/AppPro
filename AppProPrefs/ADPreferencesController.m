@@ -10,6 +10,8 @@
 #import "ADStoreClient.h"
 
 #import "ADSwitchTableViewCell.h"
+
+@class ADStoreSettingsViewController;
 #import "ADHeaderTableViewCell.h"
 #import "ADSelectListTableViewController.h"
 
@@ -84,7 +86,7 @@
     if (indexPath.section == 0) {
         ADHeaderTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADHeaderTableViewCell.reuseIdentifier];
         cell.titleLabel.text = @"App Pro";
-        cell.detailLabel.text = @"在主屏幕上查看与管理应用数据";
+        cell.detailLabel.text = @"适用于 iOS 15 - 16";
         return cell;
     } else if (indexPath.section == 1) {
         if (indexPath.row == 0) {
@@ -97,11 +99,11 @@
             return cell;
         } else if (indexPath.row == 2) {
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"长按菜单 › 清理缓存" switchKey:kShortcutClearCaches symbolName:@"trash.slash.fill"];
+            [cell configureWithTitle:@"清理所有 App 缓存" switchKey:kShortcutClearCaches symbolName:@"trash.slash.fill"];
             return cell;
         } else {
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"长按菜单 › RootHide" switchKey:kShortcutRootHide symbolName:@"shield.lefthalf.filled"];
+            [cell configureWithTitle:@"加入 RootHide 黑名单" switchKey:kShortcutRootHide symbolName:@"shield.lefthalf.filled"];
             return cell;
         }
     } else if (indexPath.section == 2) {
@@ -177,7 +179,6 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     switch (section) {
-        case 1: return @"后两项决定长按菜单里是否出现对应入口。";
         default: return nil;
     }
 }
@@ -199,42 +200,11 @@
         return;
     }
 
-    if (indexPath.section == 2 && indexPath.row == 0) {
-        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-        NSInteger current = [ADSettings storeSource];
-        ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
-                                                                                                           title:@"降级接口"
-                                                                                                           items:@[@"bilin", @"iosdump", @"agzy"]
-                                                                                                          values:@[@"0", @"1", @"2"]
-                                                                                                    currentValue:[NSString stringWithFormat:@"%ld", (long)current]
-                                                                                                 popViewOnSelect:YES
-                                                                                                     changeBlock:^(NSString *value) {
-            NSInteger index = [value integerValue];
-            [[ADStoreClient sharedInstance] selectSourceAtIndex:index];
-            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][index];
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
-        }];
-        [self.navigationController pushViewController:listController animated:YES];
+    if (indexPath.section == 2) {
+        [self.navigationController pushViewController:[[ADStoreSettingsViewController alloc] init] animated:YES];
         return;
     }
 
-    if (indexPath.section == 2) {
-        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-        BOOL keep = [ADSettings uninstallKeepData];
-        ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
-                                                                                                           title:@"卸载方式"
-                                                                                                           items:@[@"彻底删除（含数据）", @"保留数据"]
-                                                                                                          values:@[@"0", @"1", @"2"]
-                                                                                                    currentValue:(keep ? @"1" : @"0")
-                                                                                                 popViewOnSelect:YES
-                                                                                                     changeBlock:^(NSString *value) {
-            [ADSettings setUninstallKeepData:[value boolValue]];
-            cell.detailTextLabel.text = [value boolValue] ? @"保留数据" : @"彻底删除";
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
-        }];
-        [self.navigationController pushViewController:listController animated:YES];
-        return;
-    }
     if (indexPath.section == 3) {
         UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
         ADSelectListTableViewController *listController = [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
@@ -271,14 +241,22 @@
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    return @"上滑图标：打开面板。\n\
-长按图标：App Pro / 清理 app 缓存 / RootHide 黑名单；后两项可在上面单独关掉。\n\
-版本管理：查看历史版本，当前版本标绿；接口在设置里切换（bilin / iosdump），失败自动回退。\n\
-直接降级：把旧版 .ipa 放进「文件 › 我的 iPhone › Documents」，版本页会列出来，点一下由 TrollStore 安装。App Store 不提供旧版下载，i4 也没有公开接口。\n\
-卸载方式：设置里选彻底删除（默认）或保留数据；TrollStore 应用同样可卸载。\n\
-清理 app 缓存：清理全部运行中 App 的 Caches 与 tmp，无确认、带环形进度。\n\
-RootHide 黑名单：写入 RootHideConfig.plist，jbroot 随机目录自动识别。\n\
-打开目录需要安装 Filza。";
+    return @"面板与菜单\n\
+· 上滑应用图标：打开数据面板。\n\
+· 长按应用图标：App Pro / 清理所有 App 缓存 / 加入 RootHide 黑名单（后两项可用开关关闭）。\n\
+\n\
+面板按钮（单行六键）\n\
+· 角标：设置或清除应用角标数字。\n\
+· 清除缓存：删除该应用 Caches 与 tmp。\n\
+· 清除数据：删除 Library / Documents / tmp，不影响 App Groups。\n\
+· 重置权限：清除相机、麦克风、照片等授权，下次打开重新询问。\n\
+· 降级：仅 App Store 应用可用；点版本走系统原生授权安装指定历史版本，覆盖安装、数据保留；本地或直链的 IPA 会优先使用。\n\
+· 卸载：按「接口与卸载」里的方式执行；系统应用置灰。\n\
+\n\
+设置\n\
+· 接口与卸载：降级接口（bilin / iosdump / agzy，失败自动回退）与卸载方式。\n\
+· RootHide 黑名单写入 RootHideConfig.plist，重启换 jbroot 目录自动识别。\n\
+· 更多信息页左上角返回；点值可复制。";
 }
 
 @end

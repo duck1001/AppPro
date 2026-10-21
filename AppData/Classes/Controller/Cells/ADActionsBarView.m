@@ -24,7 +24,7 @@
 @property (nonatomic, assign) NSInteger rowsCount;
 @end
 
-static const CGFloat kADRowHeight = 80.0;
+static const CGFloat kADRowHeight = 88.0;
 static const CGFloat kADRowSpacing = 6.0;
 
 
@@ -92,7 +92,7 @@ static const CGFloat kADRowSpacing = 6.0;
     [view.actionImageView.topAnchor constraintEqualToAnchor:view.topAnchor constant:5].active = YES;
     [view.actionImageView.centerXAnchor constraintEqualToAnchor:view.centerXAnchor].active = YES;
     [view.actionImageView.widthAnchor constraintEqualToAnchor:view.actionImageView.heightAnchor].active = YES;
-    [view.actionImageView.heightAnchor constraintEqualToAnchor:view.heightAnchor multiplier:0.32].active = YES;
+    [view.actionImageView.heightAnchor constraintEqualToAnchor:view.heightAnchor multiplier:0.34].active = YES;
     
     UIView *activityContainerView = [[UIView alloc] init];
     activityContainerView.userInteractionEnabled = NO;
@@ -116,7 +116,7 @@ static const CGFloat kADRowSpacing = 6.0;
     view.nameLabel.tag = 2;
     view.nameLabel.userInteractionEnabled = NO;
     view.nameLabel.textAlignment = NSTextAlignmentCenter;
-    view.nameLabel.font = [UIFont systemFontOfSize:12];
+    view.nameLabel.font = [UIFont systemFontOfSize:12.5];
     view.nameLabel.numberOfLines = 1;
     view.nameLabel.adjustsFontSizeToFitWidth = YES;
     view.nameLabel.minimumScaleFactor = 0.75;
@@ -133,7 +133,7 @@ static const CGFloat kADRowSpacing = 6.0;
         view.detailLabel.tag = 3;
         view.detailLabel.userInteractionEnabled = NO;
         view.detailLabel.textAlignment = NSTextAlignmentCenter;
-        view.detailLabel.font = [UIFont systemFontOfSize:9.5];
+        view.detailLabel.font = [UIFont systemFontOfSize:10];
         view.detailLabel.adjustsFontSizeToFitWidth = YES;
         view.detailLabel.minimumScaleFactor = 0.8;
         [view.detailLabel setText:detail];

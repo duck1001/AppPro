@@ -310,7 +310,7 @@
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if ([self isManageSection:indexPath.section]) {
         if (indexPath.row == 0) {
-            return [ADActionsBarView heightForRows:1] + 6;
+            return [ADActionsBarView heightForRows:1] + 8;
         }
         return 45;
     }
