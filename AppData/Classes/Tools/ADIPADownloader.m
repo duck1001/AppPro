@@ -56,8 +56,6 @@
 
     NSURLSessionDownloadTask *task = [[self session] downloadTaskWithURL:url completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-        NSString *mime = (response.MIMEType ?: @"").lowercaseString;
-
         NSString *failure = nil;
         if (error) {
             failure = error.localizedDescription ?: @"网络错误";
