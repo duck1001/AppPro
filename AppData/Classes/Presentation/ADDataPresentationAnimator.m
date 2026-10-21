@@ -29,16 +29,18 @@
 - (void)animateTransition:(nonnull id<UIViewControllerContextTransitioning>)transitionContext {
     UITransitionContextViewControllerKey key = self.isPresentation ? UITransitionContextToViewControllerKey : UITransitionContextFromViewControllerKey;
     UIViewController *controller = [transitionContext viewControllerForKey:key];
-    if (!controller) return;
-        
-    if (self.isPresentation) {
-        [transitionContext.containerView addSubview:controller.view];
+    if (!controller) {
+        [transitionContext completeTransition:NO];
+        return;
     }
-    
+
+    UIView *view = controller.view;
+    UIView *containerView = transitionContext.containerView;
+
     CGRect presentedFrame = [transitionContext finalFrameForViewController:controller];
+    if (CGRectIsEmpty(presentedFrame)) presentedFrame = view.frame;
+
     CGRect dismissedFrame = presentedFrame;
-    
-    
     if (!CGRectEqualToRect(self.configuration.sourceRect, CGRectZero)) {
         dismissedFrame = self.configuration.sourceRect;
     } else {
@@ -47,39 +49,57 @@
                 dismissedFrame.origin.y = -presentedFrame.size.height;
                 break;
             case ADDataPresentationDirectionBottom:
-                dismissedFrame.origin.y = transitionContext.containerView.frame.size.height;
+                dismissedFrame.origin.y = containerView.frame.size.height;
                 break;
             case ADDataPresentationDirectionLeft:
                 dismissedFrame.origin.x = -presentedFrame.size.width;
                 break;
             case ADDataPresentationDirectionRight:
-                dismissedFrame.origin.x = transitionContext.containerView.frame.size.width;
+                dismissedFrame.origin.x = containerView.frame.size.width;
                 break;
             default:
                 break;
         }
     }
-    
-    CGRect initialFrame = self.isPresentation ? dismissedFrame : presentedFrame;
-    CGRect finalFrame = self.isPresentation ? presentedFrame : dismissedFrame;
-    
-    CGFloat initialAlpha = self.isPresentation ? self.configuration.fadeAnimationAlpha : 1.0;
-    CGFloat finalAlpha = self.isPresentation ? 1.0 : self.configuration.fadeAnimationAlpha;
-    
-    NSTimeInterval animationDuration = [self transitionDuration:transitionContext];
-    controller.view.frame = initialFrame;
-    if (self.configuration.fadeAnimation) {
-        controller.view.alpha = initialAlpha;
+
+    // 只动 transform：frame 动画每帧都要重排整块表格，transform 交给合成器，稳得多
+    CGAffineTransform offset = CGAffineTransformMakeTranslation(dismissedFrame.origin.x - presentedFrame.origin.x,
+                                                               dismissedFrame.origin.y - presentedFrame.origin.y);
+
+    if (self.isPresentation) {
+        view.frame = presentedFrame;
+        [containerView addSubview:view];
+        view.transform = offset;
+        view.alpha = self.configuration.fadeAnimation ? self.configuration.fadeAnimationAlpha : 1.0;
+    } else {
+        view.transform = CGAffineTransformIdentity;
+        view.alpha = 1.0;
     }
-  
-    [UIView animateWithDuration:animationDuration animations:^{
-        controller.view.frame = finalFrame;
-        if (self.configuration.fadeAnimation) {
-            controller.view.alpha = finalAlpha;
+
+    // 面板本身是圆角 + 模糊的大图层，动画期间光栅化一次，避免逐帧重绘
+    view.layer.shouldRasterize = YES;
+    view.layer.rasterizationScale = UIScreen.mainScreen.scale;
+
+    UIViewPropertyAnimator *animator =
+        [[UIViewPropertyAnimator alloc] initWithDuration:[self transitionDuration:transitionContext]
+                                            dampingRatio:0.88
+                                              animations:^{
+            view.transform = self.isPresentation ? CGAffineTransformIdentity : offset;
+            if (self.configuration.fadeAnimation) {
+                view.alpha = self.isPresentation ? 1.0 : self.configuration.fadeAnimationAlpha;
+            }
+        }];
+
+    [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
+        view.layer.shouldRasterize = NO;
+        if (!self.isPresentation) {
+            view.transform = CGAffineTransformIdentity;
+            view.alpha = 1.0;
         }
-    } completion:^(BOOL finished) {
-        [transitionContext completeTransition:finished];
+        [transitionContext completeTransition:!transitionContext.transitionWasCancelled];
     }];
+
+    [animator startAnimation];
 }
 
 @end

@@ -529,43 +529,58 @@
 
 - (void)switchTableViews {
     UITableView *activeTableView = self.tableView.hidden ? self.moreTableView : self.tableView;
-    UITableView *inactiveTableView = self.tableView.hidden ? self.tableView : self.moreTableView;
-    
-    BOOL isPresenting = [activeTableView isEqual:self.tableView];
-    
-    CGRect activeInitialFrame = activeTableView.frame;
-    CGRect activeEndFrame = CGRectMake(0 - activeTableView.frame.size.width, activeTableView.frame.origin.y, activeTableView.frame.size.width, activeTableView.frame.size.height);
-    
-    CGRect inactiveInitialFrame = CGRectMake(activeTableView.frame.size.width, activeTableView.frame.origin.y, activeTableView.frame.size.width, activeTableView.frame.size.height);
-    CGRect inactiveEndFrame = activeTableView.frame;
-    
-    if (isPresenting) {
+    UITableView *inactiveTableView = (activeTableView == self.tableView) ? self.moreTableView : self.tableView;
+    BOOL toMoreInfo = (activeTableView == self.tableView);
+
+    if (toMoreInfo) {
         [self.view addGestureRecognizer:self.screenEdgeGesture];
     } else {
         [self.view removeGestureRecognizer:self.screenEdgeGesture];
-        CGRect tmp = activeEndFrame;
-        activeEndFrame = inactiveInitialFrame;
-        inactiveInitialFrame = tmp;
     }
-    
-    activeTableView.frame = activeInitialFrame;
-    inactiveTableView.frame = inactiveInitialFrame;
 
+    CGRect base = activeTableView.frame;
+    CGFloat offset = base.size.width;
+
+    // 两张表都摆在同一位置，位移全部交给 transform
+    activeTableView.frame = base;
+    inactiveTableView.frame = base;
     activeTableView.hidden = NO;
     inactiveTableView.hidden = NO;
-    
+
+    activeTableView.transform = CGAffineTransformIdentity;
     activeTableView.alpha = 1.0;
-    inactiveTableView.alpha = 0.0;
-    
-    [UIView animateWithDuration:0.25 animations:^{
-        activeTableView.frame = activeEndFrame;
-        inactiveTableView.frame = inactiveEndFrame;
-        
-        activeTableView.alpha = 0.0;
-        inactiveTableView.alpha = 1.0;
-    } completion:^(BOOL finished) {
+    inactiveTableView.transform = CGAffineTransformMakeTranslation(toMoreInfo ? offset : -offset, 0);
+    inactiveTableView.alpha = 0.86;
+
+    // 大图层动画期间光栅化，避免逐帧重绘 + 混合
+    CGFloat scale = UIScreen.mainScreen.scale;
+    activeTableView.layer.shouldRasterize = YES;
+    activeTableView.layer.rasterizationScale = scale;
+    inactiveTableView.layer.shouldRasterize = YES;
+    inactiveTableView.layer.rasterizationScale = scale;
+    self.view.clipsToBounds = YES;
+
+    UIViewPropertyAnimator *animator =
+        [[UIViewPropertyAnimator alloc] initWithDuration:0.34
+                                            dampingRatio:0.88
+                                              animations:^{
+            activeTableView.transform = CGAffineTransformMakeTranslation(toMoreInfo ? -offset : offset, 0);
+            activeTableView.alpha = 0.86;
+            inactiveTableView.transform = CGAffineTransformIdentity;
+            inactiveTableView.alpha = 1.0;
+        }];
+
+    [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
         activeTableView.hidden = YES;
+        activeTableView.transform = CGAffineTransformIdentity;
+        activeTableView.alpha = 1.0;
+        inactiveTableView.transform = CGAffineTransformIdentity;
+        inactiveTableView.alpha = 1.0;
+        activeTableView.layer.shouldRasterize = NO;
+        inactiveTableView.layer.shouldRasterize = NO;
     }];
+
+    [animator startAnimation];
 }
 
 #pragma mark - Dock Controller
