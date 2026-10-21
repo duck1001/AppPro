@@ -95,12 +95,68 @@
 #pragma mark - Used from Swipe Up
 
 + (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView fromContextMenu:(BOOL)contextMenu {
-    SBIconView *iconView = (SBIconView *)[iconImageView superview];
-    if (![iconView respondsToSelector:@selector(icon)]) {
-        NSLog(@"iconView: %@",iconView);
-        iconView = (SBIconView *)[iconView superview];
+    // iOS 16 的图标层级多了 Crossfade 这一层，往上一直找，别猜两层
+    UIView *view = iconImageView;
+    SBIconView *iconView = nil;
+    while (view) {
+        if ([view respondsToSelector:@selector(icon)] &&
+            [self bundleIdentifierForIconView:view].length) {
+            iconView = (SBIconView *)view;
+            break;
+        }
+        view = view.superview;
+    }
+    if (!iconView) {
+        NSLog(@"[AppPro] 图标链: %@", iconImageView.superview);
+        [self showAlertWithTitle:@"App Pro"
+                         message:@"无法获取应用数据。\n\n错误：找不到图标视图。"];
+        return;
     }
     [self presentControllerFromSBIconImageView:iconImageView iconView:iconView fromContextMenu:contextMenu];
+}
+
+#pragma mark - 图标解析
+
+/// 图标对象上的 bundleID：新旧系统字段叫法不同，逐个试
++ (NSString *)bundleIdentifierForIconView:(UIView *)iconView {
+    id icon = nil;
+    @try { icon = [iconView valueForKey:@"icon"]; } @catch (NSException *e) { }
+    if (!icon) return nil;
+
+    for (NSString *key in @[@"applicationBundleID", @"bundleIdentifier"]) {
+        id value = nil;
+        @try { value = [icon valueForKey:key]; } @catch (NSException *e) { }
+        if ([value isKindOfClass:[NSString class]] && [value length]) return value;
+    }
+
+    id application = nil;
+    @try { application = [icon valueForKey:@"application"]; } @catch (NSException *e) { }
+    if ([application respondsToSelector:@selector(bundleIdentifier)]) {
+        NSString *value = [application bundleIdentifier];
+        if (value.length) return value;
+    }
+    for (NSString *key in @[@"bundleIdentifier", @"applicationIdentifier"]) {
+        id value = nil;
+        @try { value = [application valueForKey:key]; } @catch (NSException *e) { }
+        if ([value isKindOfClass:[NSString class]] && [value length]) return value;
+    }
+    return nil;
+}
+
+/// 图标图：contentImage 拿不到就直接渲染图标视图
++ (UIImage *)iconImageForImageView:(UIView *)imageView fallbackView:(UIView *)fallbackView {
+    UIImage *image = nil;
+    if ([imageView respondsToSelector:@selector(contentsImage)]) {
+        image = [(id)imageView contentsImage];
+    }
+    if (image) return image;
+
+    if (fallbackView.bounds.size.width < 1) return nil;
+    UIGraphicsImageRenderer *renderer =
+        [[UIGraphicsImageRenderer alloc] initWithSize:fallbackView.bounds.size];
+    return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        [fallbackView.layer renderInContext:context.CGContext];
+    }];
 }
 
 #pragma mark - Internal
@@ -108,13 +164,20 @@
 + (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView iconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu {
     NSLog(@"iconImageView: %@",iconImageView);
     
-    UIViewController *rootController = [iconImageView _viewControllerForAncestor];
+    UIViewController *rootController = nil;
+    if ([iconImageView respondsToSelector:NSSelectorFromString(@"_viewControllerForAncestor")]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        rootController = [iconImageView performSelector:NSSelectorFromString(@"_viewControllerForAncestor")];
+#pragma clang diagnostic pop
+    }
+    if (!rootController) rootController = [ADHelper topViewController];
     NSLog(@"rootController: %@",rootController);
     
-    if ([iconView respondsToSelector:@selector(icon)] && [iconView.icon respondsToSelector:@selector(applicationBundleID)] && [iconImageView respondsToSelector:@selector(contentsImage)]) {
-        SBIcon *icon = iconView.icon;
-        NSString *bundleID = icon.applicationBundleID;
-        ADAppData *appData = [ADAppData appDataForBundleIdentifier:bundleID iconImage:iconImageView.contentsImage];
+    NSString *bundleID = [self bundleIdentifierForIconView:iconView];
+    UIImage *iconImage = [self iconImageForImageView:iconImageView fallbackView:iconView];
+    if (bundleID.length) {
+        ADAppData *appData = [ADAppData appDataForBundleIdentifier:bundleID iconImage:iconImage];
         if (appData) {
             appData.iconView = iconView;
             

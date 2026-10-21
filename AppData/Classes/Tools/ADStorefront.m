@@ -85,6 +85,34 @@ static NSArray<NSString *> *ADStorefrontProbeList(NSString *preferred) {
     return names[[code lowercaseString]] ?: [code uppercaseString];
 }
 
++ (void)isTrackID:(NSString *)trackID availableInCountry:(NSString *)country
+       completion:(void (^)(BOOL))completion {
+    if (!trackID.length || [trackID isEqualToString:@"0"] || !country.length) {
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
+        return;
+    }
+    NSString *urlString = [NSString stringWithFormat:
+        @"https://itunes.apple.com/lookup?id=%@&country=%@&limit=1&media=software", trackID, country];
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) {
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(NO); });
+        return;
+    }
+    NSURLSessionDataTask *task =
+        [[NSURLSession sharedSession] dataTaskWithURL:url
+                                    completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        BOOL available = NO;
+        if (data.length) {
+            id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+            NSNumber *count = [json isKindOfClass:[NSDictionary class]] ? json[@"resultCount"] : nil;
+            available = ([count isKindOfClass:[NSNumber class]] && count.integerValue > 0);
+        }
+        NSLog(@"[AppPro] lookup id=%@ country=%@ → %@", trackID, country, available ? @"有货" : @"无货");
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(available); });
+    }];
+    [task resume];
+}
+
 + (void)findCountryCodesForTrackID:(NSString *)trackID
                         completion:(void (^)(NSArray<NSString *> *))completion {
     if (!trackID.length || [trackID isEqualToString:@"0"]) {

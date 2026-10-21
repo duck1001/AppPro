@@ -17,6 +17,10 @@
 /// 国家代码 → 中文名，未知则原样返回大写
 + (NSString *)displayNameForCountryCode:(NSString *)code;
 
+/// 单区探测：这个 App 在该区 App Store 上是否有货（下载前置条件）
++ (void)isTrackID:(NSString *)trackID availableInCountry:(NSString *)country
+       completion:(void (^)(BOOL available))completion;
+
 /// 用 iTunes lookup 逐区探测，返回上架该 App 的地区列表（首个即账号应切换的目标区）
 + (void)findCountryCodesForTrackID:(NSString *)trackID
                         completion:(void (^)(NSArray<NSString *> *countryCodes))completion;

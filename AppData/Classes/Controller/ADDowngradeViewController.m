@@ -25,6 +25,7 @@
 @property (nonatomic, strong) NSString *accountRegion;
 @property (nonatomic, strong) NSArray<NSString *> *appRegions;
 @property (nonatomic, assign) BOOL regionChecked;
+@property (nonatomic, assign) BOOL regionAvailable;
 @end
 
 @implementation ADDowngradeViewController
@@ -149,21 +150,49 @@
 
 /// 当前账号所在区是否没有这个 App
 - (BOOL)regionMismatch {
-    if (!self.regionChecked || !self.appRegions.count || !self.accountRegion.length) return NO;
-    return ![self.appRegions containsObject:self.accountRegion];
+    if (!self.regionChecked) return NO;
+    return !self.regionAvailable;
 }
 
-/// 用 iTunes lookup 逐区探测，判断「这个 App 到底在哪些区上架」
-- (void)preflightRegion {
+/// 进门先判地区：当前账号所在区没有这个 App，就根本不去拉版本、不去碰商店
+- (void)loadWithRegionCheck {
+    [self reloadLocalIPAs];
+    self.loading = YES;
+    self.errorMessage = nil;
+    self.versions = @[];
+    [self.tableView reloadData];
+
     NSString *itemID = [self.appData storeItemID] ?: @"0";
+    NSString *account = [ADStorefront accountCountryCode];
+    self.accountRegion = account;
+    NSLog(@"[AppPro] 判定 app=%@ 账号区=%@", itemID, account);
+
     __weak typeof(self) weakSelf = self;
-    [ADStorefront findCountryCodesForTrackID:itemID completion:^(NSArray<NSString *> *codes) {
+    [ADStorefront isTrackID:itemID availableInCountry:account completion:^(BOOL available) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        self.appRegions = codes;
-        self.accountRegion = [ADStorefront accountCountryCode];
+
         self.regionChecked = YES;
+        self.regionAvailable = available;
+        if (available) {
+            [self reload];
+            return;
+        }
+
+        // 本区没有：不拉版本，直接给换号入口，同时后台探一下哪些区有货
+        self.loading = NO;
+        self.errorMessage = [NSString stringWithFormat:
+            @"当前账号在%@区，该区 App Store 没有这个 App。切换账号后再降级。",
+            [ADStorefront displayNameForCountryCode:account]];
+        [self.tableView reloadData];
         [self updateAccountBanner];
+        [self presentRegionMismatch];
+        [ADStorefront findCountryCodesForTrackID:itemID completion:^(NSArray<NSString *> *codes) {
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            self.appRegions = codes;
+            [self updateAccountBanner];
+        }];
     }];
 }
 
@@ -227,10 +256,8 @@
     [refresh addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
     self.refreshControl = refresh;
 
-    [self reloadLocalIPAs];
     [self updateAccountBanner];
-    [self preflightRegion];
-    [self reload];
+    [self loadWithRegionCheck];
 }
 
 - (void)dismissSelf {
@@ -253,6 +280,10 @@
 #pragma mark - 拉取版本
 
 - (void)reload {
+    if (self.regionChecked && !self.regionAvailable) {
+        [self loadWithRegionCheck];
+        return;
+    }
     [[ADStoreClient sharedInstance] resetSessionState];
     [self reloadLocalIPAs];
     self.loading = YES;
@@ -270,54 +301,333 @@
         self.errorMessage = versions.count ? nil : errorMessage;
         [self.refreshControl endRefreshing];
         [self.tableView reloadData];
-        if (!versions.count) [self checkRegionAvailability];
+
     }];
 }
 
-/// 拿不到版本时先分清是「源挂了」还是「这个区的 App Store 根本没有这个 App」
-- (void)checkRegionAvailability {
+- (void)switchStoreAccount {
+    for (NSString *string in @[@"App-Prefs:APPLE_ACCOUNT&path=MEDIA_PURCHASES",
+                               @"App-prefs:AppleID&path=MEDIA_PURCHASES",
+                               @"App-Prefs:root=STORE"]) {
+        NSURL *url = [NSURL URLWithString:string];
+        if (url && [[UIApplication sharedApplication] canOpenURL:url]) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return;
+        }
+    }
+    [self presentSimpleAlert:@"切换 App Store 账号"
+                     message:@"设置 › 你的名字 › 媒体与购买项目 › 退出登录，再用目标地区的账号登录。"];
+}
+
+/// 地区不符时点版本直接拦下来，不去撞商店那句「开发者已从 App Store 移除此 App」
+- (void)presentRegionMismatch {
+    NSString *target = self.appRegions.firstObject ?: @"us";
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSString *code in self.appRegions) {
+        [names addObject:[ADStorefront displayNameForCountryCode:code]];
+        if (names.count == 4) break;
+    }
+    NSString *message = [NSString stringWithFormat:
+        @"当前账号在%@区，该区 App Store 没有上架这个 App，商店会拒绝下载历史版本。\n\n"
+         "已上架地区：%@。\n\n"
+         "切到%@区账号后重新进入降级即可。",
+        [ADStorefront displayNameForCountryCode:self.accountRegion],
+        [names componentsJoinedByString:@"、"],
+        [ADStorefront displayNameForCountryCode:target]];
+
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"需要切换账号" message:message
+                                         preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"切换账号" style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) { [self switchStoreAccount]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [[ADHelper topViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)openStoreAccount {
+    NSURL *url = [NSURL URLWithString:@"itms-apps://apps.apple.com/account"];
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+}
+
+#pragma mark - 生命周期
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.rowHeight = 54;
+
+    UIBarButtonItem *closeItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                                                               target:self
+                                                                               action:@selector(dismissSelf)];
+    self.navigationItem.leftBarButtonItem = closeItem;
+
+    UIRefreshControl *refresh = [[UIRefreshControl alloc] init];
+    [refresh addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+    self.refreshControl = refresh;
+
+    [self updateAccountBanner];
+    [self loadWithRegionCheck];
+}
+
+- (void)dismissSelf {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+/// 降级页 + 主面板一起收：降级完回主屏，不再停在任何菜单上
+- (void)dismissEntireStack {
+    UIViewController *presenter = self.presentingViewController;
+    while (presenter.presentingViewController) {
+        presenter = presenter.presentingViewController;
+    }
+    if (presenter) {
+        [presenter dismissViewControllerAnimated:YES completion:nil];
+    } else {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }
+}
+
+#pragma mark - 拉取版本
+
+- (void)reload {
+    if (self.regionChecked && !self.regionAvailable) {
+        [self loadWithRegionCheck];
+        return;
+    }
+    [[ADStoreClient sharedInstance] resetSessionState];
+    [self reloadLocalIPAs];
+    self.loading = YES;
+    self.errorMessage = nil;
+    [self.tableView reloadData];
+
+    NSString *bundleID = self.appData.bundleIdentifier ?: @"";
     NSString *itemID = [self.appData storeItemID] ?: @"0";
     __weak typeof(self) weakSelf = self;
-    [ADStorefront findCountryCodesForTrackID:itemID completion:^(NSArray<NSString *> *codes) {
+    [[ADStoreClient sharedInstance] fetchVersionsForBundleID:bundleID itemID:itemID completion:^(NSArray<ADStoreVersion *> *versions, NSString *errorMessage) {
         __strong typeof(weakSelf) self = weakSelf;
-        if (!self || !codes.count) return;
+        if (!self) return;
+        self.loading = NO;
+        self.versions = versions;
+        self.errorMessage = versions.count ? nil : errorMessage;
+        [self.refreshControl endRefreshing];
+        [self.tableView reloadData];
 
-        NSString *account = [ADStorefront accountCountryCode];
-        if ([codes containsObject:account]) return;   // 账号区有货，问题不在地区
-
-        NSMutableArray<NSString *> *names = [NSMutableArray array];
-        for (NSString *code in codes) {
-            [names addObject:[ADStorefront displayNameForCountryCode:code]];
-            if (names.count == 4) break;
-        }
-        NSString *message = [NSString stringWithFormat:
-            @"当前账号在%@区，该区 App Store 没有上架这个 App。\n\n"
-             "已上架地区：%@。\n\n"
-             "切到对应地区的账号后重新进入降级即可。",
-            [ADStorefront displayNameForCountryCode:account],
-            [names componentsJoinedByString:@"、"]];
-
-        UIAlertController *alert =
-            [UIAlertController alertControllerWithTitle:@"需要切换账号" message:message
-                                             preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"切换账号" style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) {
-            for (NSString *string in @[@"App-Prefs:APPLE_ACCOUNT&path=MEDIA_PURCHASES",
-                                       @"App-prefs:AppleID&path=MEDIA_PURCHASES",
-                                       @"App-Prefs:root=STORE"]) {
-                NSURL *url = [NSURL URLWithString:string];
-                if (url && [[UIApplication sharedApplication] canOpenURL:url]) {
-                    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-                    return;
-                }
-            }
-        }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
     }];
 }
 
-#pragma mark - 表格
+- (void)switchStoreAccount {
+    for (NSString *string in @[@"App-Prefs:APPLE_ACCOUNT&path=MEDIA_PURCHASES",
+                               @"App-prefs:AppleID&path=MEDIA_PURCHASES",
+                               @"App-Prefs:root=STORE"]) {
+        NSURL *url = [NSURL URLWithString:string];
+        if (url && [[UIApplication sharedApplication] canOpenURL:url]) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return;
+        }
+    }
+    [self presentSimpleAlert:@"切换 App Store 账号"
+                     message:@"设置 › 你的名字 › 媒体与购买项目 › 退出登录，再用目标地区的账号登录。"];
+}
+
+/// 地区不符时点版本直接拦下来，不去撞商店那句「开发者已从 App Store 移除此 App」
+- (void)presentRegionMismatch {
+    NSString *target = self.appRegions.firstObject ?: @"us";
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSString *code in self.appRegions) {
+        [names addObject:[ADStorefront displayNameForCountryCode:code]];
+        if (names.count == 4) break;
+    }
+    NSString *message = [NSString stringWithFormat:
+        @"当前账号在%@区，该区 App Store 没有上架这个 App，商店会拒绝下载历史版本。\n\n"
+         "已上架地区：%@。\n\n"
+         "切到%@区账号后重新进入降级即可。",
+        [ADStorefront displayNameForCountryCode:self.accountRegion],
+        [names componentsJoinedByString:@"、"],
+        [ADStorefront displayNameForCountryCode:target]];
+
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"需要切换账号" message:message
+                                         preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"切换账号" style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) { [self switchStoreAccount]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [[ADHelper topViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)openStoreAccount {
+    NSURL *url = [NSURL URLWithString:@"itms-apps://apps.apple.com/account"];
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+}
+
+#pragma mark - 生命周期
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.rowHeight = 54;
+
+    UIBarButtonItem *closeItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                                                               target:self
+                                                                               action:@selector(dismissSelf)];
+    self.navigationItem.leftBarButtonItem = closeItem;
+
+    UIRefreshControl *refresh = [[UIRefreshControl alloc] init];
+    [refresh addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+    self.refreshControl = refresh;
+
+    [self updateAccountBanner];
+    [self loadWithRegionCheck];
+}
+
+- (void)dismissSelf {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+/// 降级页 + 主面板一起收：降级完回主屏，不再停在任何菜单上
+- (void)dismissEntireStack {
+    UIViewController *presenter = self.presentingViewController;
+    while (presenter.presentingViewController) {
+        presenter = presenter.presentingViewController;
+    }
+    if (presenter) {
+        [presenter dismissViewControllerAnimated:YES completion:nil];
+    } else {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }
+}
+
+#pragma mark - 拉取版本
+
+- (void)reload {
+    if (self.regionChecked && !self.regionAvailable) {
+        [self loadWithRegionCheck];
+        return;
+    }
+    [[ADStoreClient sharedInstance] resetSessionState];
+    [self reloadLocalIPAs];
+    self.loading = YES;
+    self.errorMessage = nil;
+    [self.tableView reloadData];
+
+    NSString *bundleID = self.appData.bundleIdentifier ?: @"";
+    NSString *itemID = [self.appData storeItemID] ?: @"0";
+    __weak typeof(self) weakSelf = self;
+    [[ADStoreClient sharedInstance] fetchVersionsForBundleID:bundleID itemID:itemID completion:^(NSArray<ADStoreVersion *> *versions, NSString *errorMessage) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.loading = NO;
+        self.versions = versions;
+        self.errorMessage = versions.count ? nil : errorMessage;
+        [self.refreshControl endRefreshing];
+        [self.tableView reloadData];
+
+    }];
+}
+
+- (void)switchStoreAccount {
+    for (NSString *string in @[@"App-Prefs:APPLE_ACCOUNT&path=MEDIA_PURCHASES",
+                               @"App-prefs:AppleID&path=MEDIA_PURCHASES",
+                               @"App-Prefs:root=STORE"]) {
+        NSURL *url = [NSURL URLWithString:string];
+        if (url && [[UIApplication sharedApplication] canOpenURL:url]) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return;
+        }
+    }
+    [self presentSimpleAlert:@"切换 App Store 账号"
+                     message:@"设置 › 你的名字 › 媒体与购买项目 › 退出登录，再用目标地区的账号登录。"];
+}
+
+/// 地区不符时点版本直接拦下来，不去撞商店那句「开发者已从 App Store 移除此 App」
+- (void)presentRegionMismatch {
+    NSString *target = self.appRegions.firstObject ?: @"us";
+    NSMutableArray<NSString *> *names = [NSMutableArray array];
+    for (NSString *code in self.appRegions) {
+        [names addObject:[ADStorefront displayNameForCountryCode:code]];
+        if (names.count == 4) break;
+    }
+    NSString *message = [NSString stringWithFormat:
+        @"当前账号在%@区，该区 App Store 没有上架这个 App，商店会拒绝下载历史版本。\n\n"
+         "已上架地区：%@。\n\n"
+         "切到%@区账号后重新进入降级即可。",
+        [ADStorefront displayNameForCountryCode:self.accountRegion],
+        [names componentsJoinedByString:@"、"],
+        [ADStorefront displayNameForCountryCode:target]];
+
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"需要切换账号" message:message
+                                         preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"切换账号" style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) { [self switchStoreAccount]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [[ADHelper topViewController] presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)openStoreAccount {
+    NSURL *url = [NSURL URLWithString:@"itms-apps://apps.apple.com/account"];
+    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+}
+
+#pragma mark - 生命周期
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.tableView.rowHeight = 54;
+
+    UIBarButtonItem *closeItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                                                               target:self
+                                                                               action:@selector(dismissSelf)];
+    self.navigationItem.leftBarButtonItem = closeItem;
+
+    UIRefreshControl *refresh = [[UIRefreshControl alloc] init];
+    [refresh addTarget:self action:@selector(reload) forControlEvents:UIControlEventValueChanged];
+    self.refreshControl = refresh;
+
+    [self updateAccountBanner];
+    [self loadWithRegionCheck];
+}
+
+- (void)dismissSelf {
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+/// 降级页 + 主面板一起收：降级完回主屏，不再停在任何菜单上
+- (void)dismissEntireStack {
+    UIViewController *presenter = self.presentingViewController;
+    while (presenter.presentingViewController) {
+        presenter = presenter.presentingViewController;
+    }
+    if (presenter) {
+        [presenter dismissViewControllerAnimated:YES completion:nil];
+    } else {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    }
+}
+
+#pragma mark - 拉取版本
+
+- (void)reload {
+    if (self.regionChecked && !self.regionAvailable) {
+        [self loadWithRegionCheck];
+        return;
+    }
+    [[ADStoreClient sharedInstance] resetSessionState];
+    [self reloadLocalIPAs];
+    self.loading = YES;
+    self.errorMessage = nil;
+    [self.tableView reloadData];
+
+    NSString *bundleID = self.appData.bundleIdentifier ?: @"";
+    NSString *itemID = [self.appData storeItemID] ?: @"0";
+    __weak typeof(self) weakSelf = self;
+    [[ADStoreClient sharedInstance] fetchVersionsForBundleID:bundleID itemID:itemID completion:^(NSArray<ADStoreVersion *> *versions, NSString *errorMessage) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.loading = NO;
+        self.versions = versions;
+        self.errorMessage = versions.count ? nil : errorMessage;
+        [self.refreshControl endRefreshing];
+        [self.tableView reloadData];
+
+    }];
+}
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return self.localIPAs.count ? 2 : 1;
