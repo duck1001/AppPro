@@ -4,7 +4,7 @@ View and access the data of your apps by either swiping up on the icon or from t
 
 **仅支持 iOS 15 – 16 RootHide 越狱** · 作者 Milkway
 
-> 完整的开发思路、功能说明、实现细节与踩坑记录见 **[DEVELOPMENT.md](DEVELOPMENT.md)**。
+> 完整的开发思路、功能说明、实现细节与踩坑记录见 **[docs/](docs/README.md)**。
 
 ## Build (roothide)
 
