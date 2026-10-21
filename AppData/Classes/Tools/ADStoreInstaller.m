@@ -52,20 +52,50 @@ static NSDate *gPurchaseStartedAt = nil;
            (NSClassFromString(@"SKUIClientContext") != nil);
 }
 
-/// 商店下单走 itunesstored，客户端有权重才有意义。
-/// 独立 app 用 entitlements.plist 的 com.apple.itunesstored.private；
-/// 注入进 SpringBoard 时继承宿主权限，这里只做探测 + 日志。
+/// support/downgrade-entitlements.plist 里与降级 / 安装直接相关的项。
+/// 独立 app 靠这份文件签名生效；tweak 注入时继承宿主（SpringBoard）权限，
+/// 所以这里逐项探测并打日志 —— 缺哪项，失败就是哪项造成的。
++ (NSArray<NSString *> *)downgradeEntitlementKeys {
+    return @[
+        @"platform-application",
+        @"com.apple.private.security.no-sandbox",
+        @"com.apple.private.security.container-manager",
+        @"com.apple.private.MobileContainerManager.allowed",
+        @"com.apple.security.exception.files.absolute-path.read-write",
+        @"com.apple.private.security.storage.AppDataContainers",
+        @"com.apple.private.security.storage.AppBundles",
+        @"com.apple.private.mobileinstall.allowedSPI",
+        @"com.apple.private.mobileinstall.installation-enabled",
+        @"com.apple.private.mobileinstall.upgrade-enabled",
+        @"com.apple.private.uninstall.deletion",
+        @"com.apple.private.coreservices.canmaplsdatabase",
+        @"com.apple.itunesstored.private",
+    ];
+}
+
 + (BOOL)hasStoreEntitlement {
+    static BOOL logged = NO;
     BOOL granted = NO;
+    NSMutableArray<NSString *> *missing = [NSMutableArray array];
+
     SecTaskRef task = SecTaskCreateFromSelf(NULL);
     if (task) {
-        CFTypeRef value = SecTaskCopyValueForEntitlement(task, CFSTR("com.apple.itunesstored.private"), NULL);
-        granted = (value != NULL);
-        if (value) CFRelease(value);
+        for (NSString *key in [self downgradeEntitlementKeys]) {
+            CFTypeRef value = SecTaskCopyValueForEntitlement(task, (__bridge CFStringRef)key, NULL);
+            BOOL present = (value != NULL);
+            if (value) CFRelease(value);
+            if (!present) [missing addObject:key];
+            if ([key isEqualToString:@"com.apple.itunesstored.private"]) granted = present;
+        }
         CFRelease(task);
     }
-    if (!granted) {
-        NSLog(@"[AppPro] 当前进程没有 com.apple.itunesstored.private（宿主权限继承结果）");
+
+    if (!logged) {
+        logged = YES;
+        NSLog(@"[AppPro] 宿主权限 %lu/%lu，缺: %@",
+              (unsigned long)([self downgradeEntitlementKeys].count - missing.count),
+              (unsigned long)[self downgradeEntitlementKeys].count,
+              missing.count ? [missing componentsJoinedByString:@", "] : @"无");
     }
     return granted;
 }
