@@ -324,7 +324,7 @@
     ADStoreVersion *v = self.versions[indexPath.row];
 
     return [UIContextMenuConfiguration configurationWithIdentifier:indexPath previewProvider:nil actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
-        UIAction *linkAction = [UIAction actionWithTitle:@"从链接安装此版本"
+        UIAction *linkAction = [UIAction actionWithTitle:@"粘贴 IPA 链接安装"
                                                    image:[ADHelper sfSymbol:@"link" pointSize:18]
                                               identifier:nil
                                                  handler:^(__kindof UIAction * _Nonnull action) {
