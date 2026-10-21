@@ -11,7 +11,7 @@
 
 #import "ADSwitchTableViewCell.h"
 
-@class ADStoreSettingsViewController;
+#import "ADStoreSettingsViewController.h"
 #import "ADHeaderTableViewCell.h"
 #import "ADSelectListTableViewController.h"
 
