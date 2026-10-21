@@ -195,8 +195,20 @@
         if ([path hasPrefix:prefix]) return ADAppInstallTypeSystem;
     }
 
-    // App Store 应用判定：收据 / iTunesMetadata / isAppStoreVendable 任一命中即可
     NSFileManager *manager = [NSFileManager defaultManager];
+
+    // 巨魔 / 侧载先判：这类包里往往留着原包的 iTunesMetadata.plist（decrypted IPA 直接搬过来的），
+    // 只看收据和 metadata 会把它们误判成 App Store，于是给出降级入口、点下去必然被商店拒。
+    // 特征：TrollStore 重签过，没有 App Store 的 _CodeSignature，也没有开发者描述文件。
+    if (path.length) {
+        BOOL hasCodeSignature = [manager fileExistsAtPath:[path stringByAppendingPathComponent:@"_CodeSignature/CodeResources"]];
+        BOOL hasProvision = [manager fileExistsAtPath:[path stringByAppendingPathComponent:@"embedded.mobileprovision"]];
+        if (!hasCodeSignature && !hasProvision) {
+            return ADAppInstallTypeTrollStore;
+        }
+    }
+
+    // App Store 应用判定：收据 / iTunesMetadata / isAppStoreVendable 任一命中即可
     NSString *receipt = [path stringByAppendingPathComponent:@"_MASReceipt/receipt"];
     if (path.length && [manager fileExistsAtPath:receipt]) return ADAppInstallTypeAppStore;
 
