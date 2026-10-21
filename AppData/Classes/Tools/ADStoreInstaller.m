@@ -24,6 +24,12 @@
 #import <dlfcn.h>
 #import <objc/runtime.h>
 #import <Security/Security.h>
+#include <CoreFoundation/CoreFoundation.h>
+
+// SecTask 是私有头 <Security/SecTask.h> 里的东西，SDK 不导出，手工声明
+typedef struct __SecTask *SecTaskRef;
+extern SecTaskRef SecTaskCreateFromSelf(CFAllocatorRef allocator);
+extern CFTypeRef SecTaskCopyValueForEntitlement(SecTaskRef task, CFStringRef entitlement, CFErrorRef *error);
 
 static NSString *const kSKUIPath = @"/System/Library/PrivateFrameworks/StoreKitUI.framework/StoreKitUI";
 
