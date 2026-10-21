@@ -323,7 +323,7 @@
             if (validPath.length) {
                 [self installIPAFileAtPath:validPath version:v.version];
             } else {
-                [self presentSimpleAlert:@"获取失败" message:(errorMessage.length ? errorMessage : @"该版本没有可用下载")];
+                [self presentSimpleAlert:@"获取失败" message:@"该版本没有可用的 IPA 下载源，请使用本地 IPA 或长按粘贴直链。"];
             }
         }];
     }];
