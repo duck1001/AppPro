@@ -9,7 +9,6 @@
 #import "ADStoreClient.h"
 #import "ADIPADownloader.h"
 #import "ADStoreInstaller.h"
-#import "ADStorefront.h"
 #import "ADHelper.h"
 #import "ADAppearance.h"
 
@@ -21,11 +20,6 @@
 @property (nonatomic, strong) NSArray<NSString *> *localIPAs;
 /// 版本号 -> 本地 IPA 路径（bundleID 与本 App 一致才收录）
 @property (nonatomic, strong) NSDictionary<NSString *, NSString *> *IPAForVersion;
-/// 地区判定结果
-@property (nonatomic, strong) NSString *accountRegion;
-@property (nonatomic, strong) NSArray<NSString *> *appRegions;
-@property (nonatomic, assign) BOOL regionChecked;
-@property (nonatomic, assign) BOOL regionAvailable;
 @end
 
 @implementation ADDowngradeViewController
@@ -111,20 +105,7 @@
 - (void)updateAccountBanner {
     NSString *purchase = [self.appData purchaseAccount];
     NSString *current = [ADAppData currentStoreAccount];
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
-
-    if ([self regionMismatch]) {
-        NSString *target = self.appRegions.firstObject;
-        [lines addObject:[NSString stringWithFormat:
-            @"当前账号在%@区，该 App 只在%@区上架，点此切换账号。",
-            [ADStorefront displayNameForCountryCode:self.accountRegion],
-            [ADStorefront displayNameForCountryCode:target]]];
-    }
-    if (purchase.length && current.length && ![purchase isEqualToString:current]) {
-        [lines addObject:[NSString stringWithFormat:@"该 App 由 %@ 购买，当前账号 %@。", purchase, current]];
-    }
-
-    if (!lines.count) {
+    if (!purchase.length || !current.length || [purchase isEqualToString:current]) {
         self.tableView.tableHeaderView = nil;
         return;
     }
@@ -133,10 +114,10 @@
     banner.backgroundColor = [UIColor tertiarySystemGroupedBackgroundColor];
 
     UILabel *label = [[UILabel alloc] init];
-    label.numberOfLines = 3;
+    label.numberOfLines = 2;
     label.font = [UIFont systemFontOfSize:12.5];
     label.textColor = [UIColor secondaryLabelColor];
-    label.text = [lines componentsJoinedByString:@"\n"];
+    label.text = [NSString stringWithFormat:@"该 App 由 %@ 购买，当前账号 %@。切换账号后才能安装旧版，点此切换。", purchase, current];
     label.translatesAutoresizingMaskIntoConstraints = NO;
     [banner addSubview:label];
     [label.leadingAnchor constraintEqualToAnchor:banner.leadingAnchor constant:20].active = YES;
@@ -148,55 +129,6 @@
     self.tableView.tableHeaderView = banner;
 }
 
-/// 当前账号所在区是否没有这个 App
-- (BOOL)regionMismatch {
-    if (!self.regionChecked) return NO;
-    return !self.regionAvailable;
-}
-
-/// 进门先判地区：当前账号所在区没有这个 App，就根本不去拉版本、不去碰商店
-- (void)loadWithRegionCheck {
-    [self reloadLocalIPAs];
-    self.loading = YES;
-    self.errorMessage = nil;
-    self.versions = @[];
-    [self.tableView reloadData];
-
-    NSString *itemID = [self.appData storeItemID] ?: @"0";
-    NSString *account = [ADStorefront accountCountryCode];
-    self.accountRegion = account;
-    NSLog(@"[AppPro] 判定 app=%@ 账号区=%@", itemID, account);
-
-    __weak typeof(self) weakSelf = self;
-    [ADStorefront isTrackID:itemID availableInCountry:account completion:^(BOOL available) {
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-
-        self.regionChecked = YES;
-        self.regionAvailable = available;
-        if (available) {
-            [self reload];
-            return;
-        }
-
-        // 本区没有：不拉版本，直接给换号入口，同时后台探一下哪些区有货
-        self.loading = NO;
-        self.errorMessage = [NSString stringWithFormat:
-            @"当前账号在%@区，该区 App Store 没有这个 App。切换账号后再降级。",
-            [ADStorefront displayNameForCountryCode:account]];
-        [self.tableView reloadData];
-        [self updateAccountBanner];
-        [self presentRegionMismatch];
-        [ADStorefront findCountryCodesForTrackID:itemID completion:^(NSArray<NSString *> *codes) {
-            __strong typeof(weakSelf) self = weakSelf;
-            if (!self) return;
-            self.appRegions = codes;
-            [self updateAccountBanner];
-        }];
-    }];
-}
-
-/// 让用户去换区 / 换号：能跳「媒体与购买项目」就跳，跳不动就给路径
 - (void)switchStoreAccount {
     for (NSString *string in @[@"App-Prefs:APPLE_ACCOUNT&path=MEDIA_PURCHASES",
                                @"App-prefs:AppleID&path=MEDIA_PURCHASES",
@@ -209,31 +141,6 @@
     }
     [self presentSimpleAlert:@"切换 App Store 账号"
                      message:@"设置 › 你的名字 › 媒体与购买项目 › 退出登录，再用目标地区的账号登录。"];
-}
-
-/// 地区不符时点版本直接拦下来，不去撞商店那句「开发者已从 App Store 移除此 App」
-- (void)presentRegionMismatch {
-    NSString *target = self.appRegions.firstObject ?: @"us";
-    NSMutableArray<NSString *> *names = [NSMutableArray array];
-    for (NSString *code in self.appRegions) {
-        [names addObject:[ADStorefront displayNameForCountryCode:code]];
-        if (names.count == 4) break;
-    }
-    NSString *message = [NSString stringWithFormat:
-        @"当前账号在%@区，该区 App Store 没有上架这个 App，商店会拒绝下载历史版本。\n\n"
-         "已上架地区：%@。\n\n"
-         "切到%@区账号后重新进入降级即可。",
-        [ADStorefront displayNameForCountryCode:self.accountRegion],
-        [names componentsJoinedByString:@"、"],
-        [ADStorefront displayNameForCountryCode:target]];
-
-    UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:@"需要切换账号" message:message
-                                         preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"切换账号" style:UIAlertActionStyleDefault
-                                            handler:^(UIAlertAction *action) { [self switchStoreAccount]; }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-    [[ADHelper topViewController] presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)openStoreAccount {
@@ -257,7 +164,7 @@
     self.refreshControl = refresh;
 
     [self updateAccountBanner];
-    [self loadWithRegionCheck];
+    [self reload];
 }
 
 - (void)dismissSelf {
@@ -280,10 +187,6 @@
 #pragma mark - 拉取版本
 
 - (void)reload {
-    if (self.regionChecked && !self.regionAvailable) {
-        [self loadWithRegionCheck];
-        return;
-    }
     [[ADStoreClient sharedInstance] resetSessionState];
     [self reloadLocalIPAs];
     self.loading = YES;
@@ -399,32 +302,6 @@
 
     ADStoreVersion *v = self.versions[indexPath.row];
 
-    // 当前账号所在区根本没有这个 App：直接给换号提示，别去撞商店
-    if ([self regionMismatch]) {
-        [self presentRegionMismatch];
-        return;
-    }
-
-    // App 是用别的账号买的：同样会卡在密码那一步
-    NSString *purchase = [self.appData purchaseAccount];
-    NSString *current = [ADAppData currentStoreAccount];
-    if (purchase.length && current.length && ![purchase isEqualToString:current]) {
-        NSString *message = [NSString stringWithFormat:
-            @"这个 App 是用 %@ 下载的，当前登录的是 %@。\n\n"
-             "降级会要求输入购买账号的密码，换号之后才能直接装。",
-            purchase, current];
-        UIAlertController *alert =
-            [UIAlertController alertControllerWithTitle:@"账号不一致" message:message
-                                             preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"切换账号" style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) { [self switchStoreAccount]; }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"仍然尝试" style:UIAlertActionStyleDefault
-                                                handler:^(UIAlertAction *action) { [self startStoreDowngradeForVersion:v]; }]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:alert animated:YES completion:nil];
-        return;
-    }
-
     // 就地降级：本地有同版本 IPA 就直接装，碰不到商店
     NSString *ipaPath = self.IPAForVersion[v.version];
     if (ipaPath.length) {
@@ -461,21 +338,15 @@
 
 /// 商店拒单：能对上「地区不符」就直接给换号提示，其余照原样报
 - (void)presentStoreFailure:(NSString *)message {
-    NSArray<NSString *> *regionHints = @[@"移除此", @"移除该", @"not available", @"unavailable",
-                                         @"not been", @"不可用"];
-    if (self.appRegions.count) {
-        for (NSString *hint in regionHints) {
-            if ([message localizedCaseInsensitiveContainsString:hint]) {
-                [self presentRegionMismatch];
-                return;
-            }
-        }
-    }
+    NSString *text = [NSString stringWithFormat:
+        @"%@\n\n如果是「已从 App Store 移除 / 已下架」，说明当前账号所在地区没有这个 App，"
+         "换到对应的 App Store 账号后再试一次就行。",
+        message.length ? message : @"商店拒绝了该请求"];
 
     UIAlertController *alert =
-        [UIAlertController alertControllerWithTitle:@"降级失败" message:message
+        [UIAlertController alertControllerWithTitle:@"下载失败" message:text
                                          preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"免密设置" style:UIAlertActionStyleDefault
+    [alert addAction:[UIAlertAction actionWithTitle:@"切换账号" style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *action) { [self switchStoreAccount]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
     [[ADHelper topViewController] presentViewController:alert animated:YES completion:nil];
