@@ -284,20 +284,52 @@
         return;
     }
 
-    // 商店下单：走 Apple 自己的下载链路装指定历史版本（覆盖安装，数据保留）
+    // 2) AppStoreDaemon 私有下单（静默，成功即覆盖安装）
+    NSLog(@"[AppPro] downgrade stage1 ASD track=%@ ext=%@", [self.appData storeItemID], v.externalID);
     [ADStoreInstaller installTrackID:[self.appData storeItemID]
                           externalID:v.externalID
                             bundleID:self.appData.bundleIdentifier
                           completion:^(BOOL success, NSString *errorMessage) {
-        if (success) return;
+        if (success) {
+            NSLog(@"[AppPro] ASD purchase accepted");
+            return;
+        }
+        NSLog(@"[AppPro] ASD failed: %@", errorMessage);
+
+        // 3) 交给 App Store 用同一个 appExtVrsId 下单：系统弹原生密码 / 面容
+        BOOL opened = [self openStoreWithVersion:v];
+        NSLog(@"[AppPro] store url opened=%d", opened);
+        if (opened) return;
+
+        // 4) 最后才走源直链下载
         [self downloadFromSourcesForVersion:v];
     }];
+}
+
+- (BOOL)openStoreWithVersion:(ADStoreVersion *)version {
+    NSString *trackID = [self.appData storeItemID];
+    NSString *externalID = version.externalID ?: @"";
+    if (!trackID.length || [trackID isEqualToString:@"0"] || !externalID.length) return NO;
+
+    NSArray<NSString *> *candidates = @[
+        [NSString stringWithFormat:@"itms-apps://buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/buyProduct?id=%@&mt=8&externalVersionId=%@", trackID, externalID],
+        [NSString stringWithFormat:@"itms-services://?action=purchaseIntent&bundleId=%@&appAdamId=%@&externalVersionId=%@", self.appData.bundleIdentifier, trackID, externalID],
+    ];
+    for (NSString *string in candidates) {
+        NSURL *url = [NSURL URLWithString:string];
+        if (!url) continue;
+        if ([[UIApplication sharedApplication] canOpenURL:url]) {
+            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+            return YES;
+        }
+    }
+    return NO;
 }
 
 - (void)downloadFromSourcesForVersion:(ADStoreVersion *)v {
     NSArray<NSString *> *urls = [ADIPADownloader candidateURLsForVersion:v trackID:[self.appData storeItemID]];
     if (!urls.count) {
-        [self presentSimpleAlert:@"获取失败" message:@"该版本没有可用的下载源。"];
+        [self presentSimpleAlert:@"降级失败" message:@"商店拒绝下单，且没有可用的 IPA 来源。\n可把对应版本 .ipa 放进 Documents 后重试。"];
         return;
     }
 
@@ -305,7 +337,7 @@
         if (validPath.length) {
             [self installIPAFileAtPath:validPath version:v.version];
         } else {
-            [self presentSimpleAlert:@"获取失败" message:@"该版本没有可用的下载源，请把 .ipa 放进 Documents 后重试。"];
+            [self presentSimpleAlert:@"降级失败" message:@"商店拒绝下单，且各源都没有该版本的 IPA。\n可把对应版本 .ipa 放进 Documents 后重试。"];
         }
     }];
 }

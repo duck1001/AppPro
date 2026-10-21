@@ -97,7 +97,7 @@ static NSString *const kSKUIPath  = @"/System/Library/PrivateFrameworks/StoreKit
         }
 
         id manager = nil;
-        for (NSString *selectorName in @[@"sharedManager", @"purchaseManager", @"defaultManager"]) {
+        for (NSString *selectorName in @[@"sharedManager", @"purchaseManager", @"defaultManager", @"new"]) {
             SEL sel = NSSelectorFromString(selectorName);
             if ([managerClass respondsToSelector:sel]) {
 #pragma clang diagnostic push
@@ -112,7 +112,8 @@ static NSString *const kSKUIPath  = @"/System/Library/PrivateFrameworks/StoreKit
             return NO;
         }
 
-        for (NSString *selectorName in @[@"purchase:", @"startPurchase:", @"processPurchase:", @"addPurchase:"]) {
+        for (NSString *selectorName in @[@"purchase:", @"startPurchase:", @"processPurchase:", @"addPurchase:",
+                                         @"purchaseWithRequest:", @"performPurchase:", @"beginPurchase:"]) {
             SEL sel = NSSelectorFromString(selectorName);
             if (![manager respondsToSelector:sel]) continue;
             @try {
@@ -220,6 +221,15 @@ static NSString *const kSKUIPath  = @"/System/Library/PrivateFrameworks/StoreKit
     SEL rawSel = NSSelectorFromString(@"purchaseWithBuyParameters:");
     if (![managerClass instancesRespondToSelector:rawSel]) {
         rawSel = NSSelectorFromString(@"purchaseWithBuyParameters:completionBlock:");
+    }
+    // 类方法形式
+    if ([managerClass respondsToSelector:@selector(purchaseWithBuyParameters:)]) {
+        typedef void (*ADClassRawFn)(id, SEL, id);
+        ADClassRawFn classFn = (ADClassRawFn)[managerClass methodForSelector:@selector(purchaseWithBuyParameters:)];
+        if (classFn) {
+            classFn(managerClass, @selector(purchaseWithBuyParameters:), context[@"buyParams"]);
+            return YES;
+        }
     }
 
     id manager = nil;
