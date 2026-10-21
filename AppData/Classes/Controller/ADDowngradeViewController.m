@@ -78,10 +78,7 @@
     NSString *path = self.localIPAs[index];
 
     [ADHelper installIPAAtPath:path completion:^(BOOL success, NSString *errorMessage) {
-        if (success) {
-            [self presentSimpleAlert:@"已开始安装" message:@"系统正在覆盖安装，数据保留。"];
-            return;
-        }
+        if (success) return;
         NSString *fileURLString = [NSURL fileURLWithPath:path].absoluteString;
         NSString *encoded = [fileURLString stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
         NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"apple-magnifier://install?url=%@", encoded ?: fileURLString]];
@@ -289,9 +286,7 @@
 
 - (void)installIPAFileAtPath:(NSString *)path version:(NSString *)version {
     [ADHelper installIPAAtPath:path completion:^(BOOL success, NSString *errorMessage) {
-        if (success) {
-            [self presentSimpleAlert:@"降级完成" message:[NSString stringWithFormat:@"已覆盖安装 %@，数据保留。", version ?: @""]];
-        } else {
+        if (!success) {
             [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"系统拒绝安装"];
         }
     }];
@@ -299,14 +294,9 @@
 
 - (void)installIPAFromURLString:(NSString *)string version:(NSString *)version {
     NSURL *url = [NSURL URLWithString:string];
-    if (!url || !url.scheme.length) {
-        [self presentSimpleAlert:@"无法降级" message:@"下载链接无效"];
-        return;
-    }
+    if (!url || !url.scheme.length) return;
     [ADHelper downloadAndInstallIPAFromURL:url progress:nil completion:^(BOOL success, NSString *errorMessage) {
-        if (success) {
-            [self presentSimpleAlert:@"降级完成" message:[NSString stringWithFormat:@"已覆盖安装 %@，数据保留。", version ?: @""]];
-        } else {
+        if (!success) {
             [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"下载或安装失败"];
         }
     }];
@@ -335,8 +325,6 @@
         return;
     }
 
-    [self presentSimpleAlert:@"暂无安装方式"
-                     message:@"该版本没有可用 IPA，请把 .ipa 放进 Documents 或长按本行粘贴直链。"];
 }
 
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {
