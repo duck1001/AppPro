@@ -74,7 +74,7 @@
     switch (section) {
         case 0: return 1;   // 头部
         case 1: return 4;   // 激活方式 / 长按菜单子项
-        case 2: return 2;   // 降级接口 / 卸载方式
+        case 2: return 1;   // 接口与卸载
         case 3: return 1;   // 外观
         case 4: return 1;   // 使用说明
         case 5: return 2;   // 关于
@@ -112,17 +112,12 @@
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"BehaviorCellIdentifier"];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         }
-        if (indexPath.row == 0) {
-            cell.textLabel.text = @"降级接口";
-            [self applySymbol:@"network" toCell:cell];
-            ADStoreSource source = (ADStoreSource)[ADSettings storeSource];
-            cell.detailTextLabel.text = [[ADStoreClient sharedInstance] sourceDisplayNames][source == ADStoreSourceIosDump ? 1 : (source == ADStoreSourceAgzy ? 2 : 0)];
-        } else {
-            cell.textLabel.text = @"卸载方式";
-            [self applySymbol:@"trash.circle.fill" toCell:cell];
-            BOOL keep = [ADSettings uninstallKeepData];
-            cell.detailTextLabel.text = keep ? @"保留数据" : @"彻底删除";
-        }
+        cell.textLabel.text = @"接口与卸载";
+        [self applySymbol:@"network" toCell:cell];
+        NSArray *sources = [[ADStoreClient sharedInstance] sourceDisplayNames];
+        NSString *source = sources[[ADSettings storeSource]];
+        NSString *uninstall = [ADSettings uninstallKeepData] ? @"保留数据" : @"彻底删除";
+        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", source, uninstall];
         return cell;
     } else if (indexPath.section == 3) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AppearanceCellIdentifier"];

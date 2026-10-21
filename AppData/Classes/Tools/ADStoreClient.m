@@ -91,6 +91,18 @@ static long long ADStoreLongLong(id value) {
     return [NSURL URLWithString:string];
 }
 
++ (NSString *)downloadURLForVersion:(ADStoreVersion *)version trackID:(NSString *)trackID {
+    if (!version.externalID.length || !trackID.length || [trackID isEqualToString:@"0"]) return nil;
+    ADStoreSource source = self.sharedInstance.source;
+    NSString *host = nil;
+    switch (source) {
+        case ADStoreSourceIosDump: host = @"https://iosdump.apdoilaan.work"; break;
+        case ADStoreSourceAgzy:    host = @"https://app.agzy.cn";           break;
+        default:                   host = @"https://apis.bilin.eu.org";     break;
+    }
+    return [NSString stringWithFormat:@"%@/download/%@/%@", host, trackID, version.externalID];
+}
+
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
                           itemID:(NSString *)itemID
                       completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {

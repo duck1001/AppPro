@@ -38,6 +38,9 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 - (void)fetchVersionsFromAgzyForTrackID:(unsigned long long)trackID
                              completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;
 
+/// 由版本记录拼 IPA 直链（各源若提供 /download/{trackId}/{versionId}）
++ (NSString *)downloadURLForVersion:(ADStoreVersion *)version trackID:(NSString *)trackID;
+
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
                           itemID:(NSString *)itemID
                       completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;

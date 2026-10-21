@@ -31,9 +31,6 @@
     [super viewDidLoad];
     self.tableView.rowHeight = 52;
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemDone
-                                                                                           target:self
-                                                                                           action:@selector(dismissSelf)];
 }
 
 - (void)dismissSelf {
