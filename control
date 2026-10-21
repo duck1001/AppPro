@@ -1,10 +1,10 @@
 Package: com.milkway.apppro
 Name: App Pro
 Version: 0.0.35
-Description: View & Manage Applications Data from your Home Screen (iOS 15-16)
+Description: View & Manage Applications Data from your Home Screen (iOS 15-16 RootHide)
 Section: Tweaks
 Depends: mobilesubstrate, preferenceloader
 Conflicts: com.fouadraheb.appdata
 Architecture: iphoneos-arm
-Author: duck
-Maintainer: duck
+Author: Milkway
+Maintainer: Milkway

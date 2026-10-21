@@ -86,7 +86,7 @@
     if (indexPath.section == 0) {
         ADHeaderTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADHeaderTableViewCell.reuseIdentifier];
         cell.titleLabel.text = @"App Pro";
-        cell.detailLabel.text = @"适用于 iOS 15 - 16";
+        cell.detailLabel.text = @"仅支持 iOS 15-16 RootHide 越狱";
         return cell;
     } else if (indexPath.section == 1) {
         if (indexPath.row == 0) {
