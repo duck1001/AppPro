@@ -292,16 +292,6 @@
     }];
 }
 
-- (void)installIPAFromURLString:(NSString *)string version:(NSString *)version {
-    NSURL *url = [NSURL URLWithString:string];
-    if (!url || !url.scheme.length) return;
-    [ADHelper downloadAndInstallIPAFromURL:url progress:nil completion:^(BOOL success, NSString *errorMessage) {
-        if (!success) {
-            [self presentSimpleAlert:@"安装失败" message:errorMessage.length ? errorMessage : @"下载或安装失败"];
-        }
-    }];
-}
-
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 1) {
@@ -319,12 +309,9 @@
         return;
     }
 
-    NSString *directURL = [ADStoreClient downloadURLForVersion:v trackID:[self.appData storeItemID]];
-    if (directURL.length) {
-        [self installIPAFromURLString:directURL version:v.version];
-        return;
-    }
-
+    // 三个源都不提供 IPA 下载，点版本无法自动取包；
+    // 有本地 IPA 才能直接装，否则引导长按粘贴直链
+    [self promptIPAURLForVersion:v];
 }
 
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point API_AVAILABLE(ios(13.0)) {

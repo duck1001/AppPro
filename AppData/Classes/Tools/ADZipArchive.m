@@ -36,6 +36,13 @@ static uint32_t ADRead32(const uint8_t *p) { return (uint32_t)(p[0] | (p[1] << 8
         return NO;
     }
 
+    // 快速判定：不是 PK 头说明下到的是网页/文本
+    const uint8_t *head = data.bytes;
+    if (head[0] != 'P' || head[1] != 'K') {
+        if (error) *error = [NSError errorWithDomain:@"ADZip" code:5 userInfo:@{NSLocalizedDescriptionKey: @"下载的不是 IPA 文件"}];
+        return NO;
+    }
+
     const uint8_t *bytes = data.bytes;
     NSUInteger length = data.length;
     BOOL needsFilter = name.length > 0;

@@ -114,10 +114,7 @@
         }
         cell.textLabel.text = @"接口与卸载";
         [self applySymbol:@"network" toCell:cell];
-        NSArray *sources = [[ADStoreClient sharedInstance] sourceDisplayNames];
-        NSString *source = sources[[ADSettings storeSource]];
-        NSString *uninstall = [ADSettings uninstallKeepData] ? @"保留数据" : @"彻底删除";
-        cell.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", source, uninstall];
+        cell.detailTextLabel.text = nil;
         return cell;
     } else if (indexPath.section == 3) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AppearanceCellIdentifier"];

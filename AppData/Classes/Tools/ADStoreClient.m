@@ -66,7 +66,11 @@ static long long ADStoreLongLong(id value) {
 }
 
 - (NSString *)sourceDisplayName {
-    return self.source == ADStoreSourceIosDump ? @"iosdump" : @"bilin";
+    switch (self.source) {
+        case ADStoreSourceIosDump: return @"iosdump";
+        case ADStoreSourceAgzy:    return @"agzy";
+        default:                   return @"bilin";
+    }
 }
 
 - (NSArray<NSString *> *)sourceDisplayNames {
@@ -89,18 +93,6 @@ static long long ADStoreLongLong(id value) {
     NSString *host = source == ADStoreSourceIosDump ? @"https://iosdump.apdoilaan.work" : @"https://apis.bilin.eu.org";
     NSString *string = [NSString stringWithFormat:@"%@/history/%llu", host, trackID];
     return [NSURL URLWithString:string];
-}
-
-+ (NSString *)downloadURLForVersion:(ADStoreVersion *)version trackID:(NSString *)trackID {
-    if (!version.externalID.length || !trackID.length || [trackID isEqualToString:@"0"]) return nil;
-    ADStoreSource source = ADStoreClient.sharedInstance.source;
-    NSString *host = nil;
-    switch (source) {
-        case ADStoreSourceIosDump: host = @"https://iosdump.apdoilaan.work"; break;
-        case ADStoreSourceAgzy:    host = @"https://app.agzy.cn";           break;
-        default:                   host = @"https://apis.bilin.eu.org";     break;
-    }
-    return [NSString stringWithFormat:@"%@/download/%@/%@", host, trackID, version.externalID];
 }
 
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
