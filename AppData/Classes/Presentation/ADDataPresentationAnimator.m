@@ -66,6 +66,10 @@
     CGAffineTransform offset = CGAffineTransformMakeTranslation(dismissedFrame.origin.x - presentedFrame.origin.x,
                                                                dismissedFrame.origin.y - presentedFrame.origin.y);
 
+    // 初始状态用无隐式动画的方式落位，避免核心动画给模糊层补一帧过渡
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+
     if (self.isPresentation) {
         view.frame = presentedFrame;
         [containerView addSubview:view];
@@ -76,9 +80,10 @@
         view.alpha = 1.0;
     }
 
-    // 面板本身是圆角 + 模糊的大图层，动画期间光栅化一次，避免逐帧重绘
-    view.layer.shouldRasterize = YES;
-    view.layer.rasterizationScale = UIScreen.mainScreen.scale;
+    // 注意：面板里是 UIVisualEffectView，不能光栅化 —— 一旦 rasterize，
+    // backdrop 会被烘成一张不含模糊内容的位图，动画期间就会闪一下透明。
+
+    [CATransaction commit];
 
     UIViewPropertyAnimator *animator =
         [[UIViewPropertyAnimator alloc] initWithDuration:[self transitionDuration:transitionContext]
@@ -91,7 +96,6 @@
         }];
 
     [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
-        view.layer.shouldRasterize = NO;
         if (!self.isPresentation) {
             view.transform = CGAffineTransformIdentity;
             view.alpha = 1.0;

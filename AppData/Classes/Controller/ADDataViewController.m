@@ -33,6 +33,8 @@
 @property (nonatomic, strong) ADMoreDataSource *moreDataSource;
 
 @property (nonatomic, assign) BOOL isCopyingIdentifier;
+/// 已经建好的模糊样式，避免每次布局都重建 UIVisualEffectView 造成闪白
+@property (nonatomic, assign) UIBlurEffectStyle appliedBlurStyle;
 
 @property (nonatomic, strong) UIScreenEdgePanGestureRecognizer *screenEdgeGesture;
 
@@ -174,6 +176,12 @@
     if (!rootController) rootController = [ADHelper topViewController];
     NSLog(@"rootController: %@",rootController);
     
+    // 同一次激活可能被手势和快捷方式同时触发，重复 present 会让面板闪一下再回来
+    if ([rootController.presentedViewController isKindOfClass:[ADDataViewController class]]) {
+        NSLog(@"[AppPro] 面板已存在，忽略重复弹出");
+        return;
+    }
+
     NSString *bundleID = [self bundleIdentifierForIconView:iconView];
     UIImage *iconImage = [self iconImageForImageView:iconImageView fallbackView:iconView];
     if (bundleID.length) {
@@ -184,6 +192,9 @@
             [[UISelectionFeedbackGenerator new] selectionChanged];
             
             ADDataViewController *dataViewController = [[ADDataViewController alloc] initWithAppData:appData];
+            // 离屏先把 viewDidLoad 和首轮布局跑完，动画里就不会再重排/重建模糊
+            [dataViewController.view setNeedsLayout];
+            [dataViewController.view layoutIfNeeded];
             if (IS_IPAD) {
                 dataViewController.contentView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
                 dataViewController.presentationManager.configuration.fadeAnimationAlpha = 0;
@@ -290,7 +301,8 @@
 }
 
 - (void)initializeViews {
-    self.contentView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleDark]];
+    self.appliedBlurStyle = [ADAppearance.sharedInstance blurEffectStyle];
+    self.contentView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:self.appliedBlurStyle]];
     self.contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.contentView.translatesAutoresizingMaskIntoConstraints = NO;
     self.contentView.clipsToBounds = YES;
@@ -420,8 +432,13 @@
     [super viewDidLayoutSubviews];
     [self layoutTableViews];
     
-    // Apply blur effect to contentView
-    self.contentView.effect = [UIBlurEffect effectWithStyle:[ADAppearance.sharedInstance blurEffectStyle]];
+    // Apply blur effect to contentView —— 样式没变就绝对不要重设，
+    // 每次赋值都会让 UIVisualEffectView 重建 backdrop，表现出来就是闪一下透明
+    UIBlurEffectStyle blurStyle = [ADAppearance.sharedInstance blurEffectStyle];
+    if (blurStyle != self.appliedBlurStyle) {
+        self.appliedBlurStyle = blurStyle;
+        self.contentView.effect = [UIBlurEffect effectWithStyle:blurStyle];
+    }
 
     // Apply text colors
     UIColor *primaryLabelColor = [ADAppearance.sharedInstance primaryTextColor];
