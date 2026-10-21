@@ -93,7 +93,7 @@ static long long ADStoreLongLong(id value) {
 
 + (NSString *)downloadURLForVersion:(ADStoreVersion *)version trackID:(NSString *)trackID {
     if (!version.externalID.length || !trackID.length || [trackID isEqualToString:@"0"]) return nil;
-    ADStoreSource source = self.sharedInstance.source;
+    ADStoreSource source = ADStoreClient.sharedInstance.source;
     NSString *host = nil;
     switch (source) {
         case ADStoreSourceIosDump: host = @"https://iosdump.apdoilaan.work"; break;
