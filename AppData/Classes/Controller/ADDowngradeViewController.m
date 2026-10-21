@@ -8,6 +8,7 @@
 #import "ADDowngradeViewController.h"
 #import "ADStoreClient.h"
 #import "ADIPADownloader.h"
+#import "ADStoreInstaller.h"
 #import "ADHelper.h"
 #import "ADAppearance.h"
 
