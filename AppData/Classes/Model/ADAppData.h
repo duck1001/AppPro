@@ -33,7 +33,6 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 
 /// 安装来源：系统 / App Store / 巨魔
 @property (nonatomic, assign, readonly) ADAppInstallType installType;
-@property (nonatomic, strong, readonly) NSString *installTypeName;
 /// 系统应用不允许删除
 @property (nonatomic, assign, readonly) BOOL isRemovable;
 
@@ -77,7 +76,6 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 + (NSString *)currentStoreAccount;
 
 /// 归属校验：购买者 vs 当前登录账号；返回 nil 表示一致或无法判定
-- (NSString *)accountMismatchMessage;
 
 #pragma mark - Uninstall
 
@@ -87,7 +85,6 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 - (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL success))completion;
 
 /// 彻底删除（等价于 keepData = NO）
-- (void)deleteAppWithCompletion:(void (^)(BOOL success))completion;
 
 #pragma mark - Permissions
 
@@ -110,6 +107,5 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 
 #pragma mark Offload App
 
-- (void)offloadAppWithCompletion:(void(^)())completion;
 
 @end

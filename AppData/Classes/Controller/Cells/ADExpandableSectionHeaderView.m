@@ -32,10 +32,6 @@
     return @"ADExpandableSectionHeaderViewIdentifier";
 }
 
-+ (CGFloat)headerHeight {
-    return 30;
-}
-
 - (void)initialize {
     UITapGestureRecognizer *gestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(didTapHeaderView:)];
     gestureRecognizer.numberOfTapsRequired = 1;

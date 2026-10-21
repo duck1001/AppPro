@@ -21,7 +21,6 @@ typedef void(^ADActionBarBlock)(void);
 @property (nonatomic, assign, readonly) NSInteger rowsCount;
 
 /// 在本行满了之后开新行
-- (void)beginNewRow;
 
 - (void)addItemWithTitle:(NSString *)title detail:(NSString *)detail image:(UIImage *)image handler:(ADActionBarBlock)handler;
 
@@ -37,6 +36,5 @@ typedef void(^ADActionBarBlock)(void);
 - (void)setItemEnabled:(BOOL)enabled atIndex:(NSInteger)index;
 
 /// 给某个按钮加长按动作（例如长按「版本管理」切换接口）
-- (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index;
 
 @end

@@ -6,7 +6,6 @@
 //
 
 #import "ADMoreDataSource.h"
-#import "ADMainDataSource.h"
 #import "ADAppData.h"
 #import "ADDataViewController.h"
 
@@ -104,14 +103,6 @@
         return cell;
     }
     return nil;
-}
-
-- (UIImage *)makeThumbnailOfSize:(CGSize)size ofImage:(UIImage *)image {
-    UIGraphicsBeginImageContextWithOptions(size, NO, UIScreen.mainScreen.scale);
-    [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
-    UIImage *newThumbnail = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return newThumbnail;
 }
 
 #pragma mark - UITableViewDelegate

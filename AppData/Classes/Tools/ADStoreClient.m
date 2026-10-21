@@ -73,15 +73,6 @@ static long long ADStoreLongLong(id value) {
     }
 }
 
-- (NSArray<NSString *> *)sourceDisplayNames {
-    return @[@"bilin", @"iosdump", @"agzy"];
-}
-
-- (void)selectSourceAtIndex:(NSInteger)index {
-    if (index < 0 || index > 2) return;
-    self.source = (ADStoreSource)index;
-}
-
 #pragma mark - Endpoints
 
 // bilin:   https://apis.bilin.eu.org/history/{trackId}

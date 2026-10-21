@@ -9,9 +9,6 @@
 
 #import <unistd.h>
 #import <stdlib.h>
-#import "NRFileManager.h"
-#import "ADTCC.h"
-#import "ADTerminator.h"
 #import <dlfcn.h>
 #import <Foundation/Foundation.h>
 
@@ -221,14 +218,6 @@
     return ADAppInstallTypeTrollStore;
 }
 
-- (NSString *)installTypeName {
-    switch (self.installType) {
-        case ADAppInstallTypeSystem: return @"系统应用";
-        case ADAppInstallTypeAppStore: return @"App Store";
-        default: return @"TrollStore";
-    }
-}
-
 - (BOOL)isRemovable {
     return self.installType != ADAppInstallTypeSystem;
 }
@@ -299,18 +288,7 @@
     return nil;
 }
 
-- (NSString *)accountMismatchMessage {
-    NSString *purchase = [self purchaseAccount];
-    NSString *current = [ADAppData currentStoreAccount];
-    if (!purchase.length || !current.length || [purchase isEqualToString:current]) return nil;
-    return [NSString stringWithFormat:@"购买者 %@，当前登录 %@。请在 App Store 切换到购买账号后重试。", purchase, current];
-}
-
 #pragma mark - Uninstall
-
-- (void)deleteAppWithCompletion:(void (^)(BOOL))completion {
-    [self uninstallAppKeepingData:NO completion:completion];
-}
 
 - (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL))completion {
     NSString *bundleID = self.bundleIdentifier;
@@ -592,23 +570,6 @@
 }
 
 #pragma mark - Offload App
-
-- (void)offloadAppWithCompletion:(void(^)())completion{
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        if (@available(iOS 12.0, *)){
-            [NSClassFromString(@"IXAppInstallCoordinator") demoteAppToPlaceholderWithBundleID:self.bundleIdentifier forReason:1 waitForDeletion:YES completion:^{
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    completion();
-                });
-            }];
-        } else {
-            [NSClassFromString(@"IXAppInstallCoordinator") demoteAppToPlaceholderWithBundleID:self.bundleIdentifier forReason:1 error:nil];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                completion();
-            });
-        }
-    });
-}
 
 @end
 

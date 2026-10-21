@@ -7,7 +7,6 @@
 
 #import "ADPreferencesController.h"
 #import "ADSettings.h"
-#import "ADStoreClient.h"
 
 #import "ADSwitchTableViewCell.h"
 

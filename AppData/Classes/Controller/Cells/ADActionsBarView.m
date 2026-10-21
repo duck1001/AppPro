@@ -69,11 +69,6 @@ static const CGFloat kADRowSpacing = 6.0;
     self.rowsCount += 1;
 }
 
-- (void)beginNewRow {
-    if (self.currentRow.arrangedSubviews.count == 0) return;
-    [self addRow];
-}
-
 - (void)addItemWithTitle:(NSString *)title detail:(NSString *)detail image:(UIImage *)image handler:(ADActionBarBlock)handler {
     ADActionButton *view = [[ADActionButton alloc] initWithFrame:CGRectZero];
     [view setActionBlock:handler];
@@ -219,12 +214,6 @@ static const CGFloat kADRowSpacing = 6.0;
     button.actionImageView.alpha = highlighted ? 0.5 : 1.0;
     button.nameLabel.alpha = highlighted ? 0.5 : 1.0;
     button.detailLabel.alpha = highlighted ? 0.5 : 1.0;
-}
-
-- (void)setLongPressHandler:(ADActionBarBlock)handler forItemAtIndex:(NSInteger)index {
-    if (index < 0 || index >= (NSInteger)self.buttons.count) return;
-    if (handler) self.longPressHandlers[@(index)] = [handler copy];
-    else [self.longPressHandlers removeObjectForKey:@(index)];
 }
 
 - (void)handleLongPress:(UILongPressGestureRecognizer *)gesture {

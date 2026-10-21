@@ -27,6 +27,5 @@
 @property (nonatomic) __weak id <ADExpandableSectionHeaderViewDelegate> delegate;
 
 + (NSString *)reuseIdentifier;
-+ (CGFloat)headerHeight;
 
 @end

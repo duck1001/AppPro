@@ -10,9 +10,7 @@
 #import "ADDataViewController.h"
 #import "ADActionsBarView.h"
 #import "ADTitleSectionHeaderView.h"
-#import "ADStoreClient.h"
 #import "ADDowngradeViewController.h"
-#import "ADRoothideManager.h"
 #import "ADProgressHUD.h"
 
 @implementation ADMainDataSource
@@ -549,31 +547,6 @@
 }
 
 #pragma mark - 清理运行中 App 缓存
-
-- (void)runGlobalCacheClean {
-    UIViewController *presenter = self.dataViewController.presentingViewController ?: self.dataViewController;
-
-    // 点击即关闭面板菜单
-    [self.dataViewController dismiss];
-
-    ADProgressHUD *hud = [[ADProgressHUD alloc] initWithTitle:@"正在清理缓存"];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.18 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [presenter presentViewController:hud animated:YES completion:^{
-            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total, unsigned long long bytes) {
-                CGFloat p = total > 0 ? (CGFloat)done / (CGFloat)total : 1.0;
-                [hud updateProgress:p];
-                [hud updateText:[ADHelper formattedBytes:bytes]];
-            } completion:^(NSInteger count, unsigned long long bytes) {
-                [hud updateProgress:1.0];
-                [hud updateText:[ADHelper formattedBytes:bytes]];
-                [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                    [hud dismissViewControllerAnimated:YES completion:nil];
-                });
-            }];
-        }];
-    });
-}
 
 #pragma mark - 卸载 / 删除
 

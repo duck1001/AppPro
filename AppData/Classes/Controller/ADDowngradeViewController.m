@@ -7,10 +7,8 @@
 
 #import "ADDowngradeViewController.h"
 #import "ADStoreClient.h"
-#import "ADIPADownloader.h"
 #import "ADStoreInstaller.h"
 #import "ADHelper.h"
-#import "ADAppearance.h"
 
 @interface ADDowngradeViewController ()
 @property (nonatomic, strong) ADAppData *appData;
@@ -141,11 +139,6 @@
     }
     [self presentSimpleAlert:@"切换 App Store 账号"
                      message:@"设置 › 你的名字 › 媒体与购买项目 › 退出登录，再用目标地区的账号登录。"];
-}
-
-- (void)openStoreAccount {
-    NSURL *url = [NSURL URLWithString:@"itms-apps://apps.apple.com/account"];
-    if (url) [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
 }
 
 #pragma mark - 生命周期
@@ -350,22 +343,6 @@
                                             handler:^(UIAlertAction *action) { [self switchStoreAccount]; }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
     [[ADHelper topViewController] presentViewController:alert animated:YES completion:nil];
-}
-
-- (void)downloadFromSourcesForVersion:(ADStoreVersion *)v {
-    NSArray<NSString *> *urls = [ADIPADownloader candidateURLsForVersion:v trackID:[self.appData storeItemID]];
-    if (!urls.count) {
-        [self presentSimpleAlert:@"降级失败" message:@"商店拒绝下单，且没有可用的 IPA 来源。\n可把对应版本 .ipa 放进 Documents 后重试。"];
-        return;
-    }
-
-    [ADIPADownloader downloadFirstValidIPAFromURLs:urls completion:^(NSString *validPath, NSString *errorMessage) {
-        if (validPath.length) {
-            [self installIPAFileAtPath:validPath version:v.version];
-        } else {
-            [self presentSimpleAlert:@"降级失败" message:@"商店拒绝下单，且各源都没有该版本的 IPA。\n可把对应版本 .ipa 放进 Documents 后重试。"];
-        }
-    }];
 }
 
 @end
