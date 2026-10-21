@@ -24,6 +24,30 @@ extern char **environ;
 
 @implementation ADHelper
 
++ (UIViewController *)topViewController {
+    UIWindow *window = nil;
+    for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+        for (UIWindow *w in ((UIWindowScene *)scene).windows) {
+            if (w.isKeyWindow) { window = w; break; }
+        }
+        if (window) break;
+    }
+    if (!window) window = [UIApplication sharedApplication].windows.firstObject;
+
+    UIViewController *controller = window.rootViewController;
+    while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) {
+        controller = controller.presentedViewController;
+    }
+    if ([controller isKindOfClass:[UINavigationController class]]) {
+        controller = ((UINavigationController *)controller).topViewController;
+    } else if ([controller isKindOfClass:[UITabBarController class]]) {
+        controller = ((UITabBarController *)controller).selectedViewController ?: controller;
+    }
+    return controller ?: window.rootViewController;
+}
+
+
 + (instancetype)sharedInstance {
     static dispatch_once_t p = 0;
     __strong static ADHelper *_sharedInstance = nil;

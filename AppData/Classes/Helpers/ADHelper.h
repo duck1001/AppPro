@@ -16,6 +16,9 @@
 
 + (instancetype)sharedInstance;
 
+/// 最顶层的可 present 控制器（面板关掉之后也要能弹提示）
++ (UIViewController *)topViewController;
+
 + (UIImage *)imageNamed:(NSString *)imageName;
 + (UIImage *)sfSymbol:(NSString *)symbolName pointSize:(CGFloat)pointSize;
 + (UIImage *)actionImage:(NSString *)symbolName fallback:(NSString *)fallbackName;

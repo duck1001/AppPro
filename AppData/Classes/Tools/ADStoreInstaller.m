@@ -289,4 +289,38 @@ static NSDate *gPurchaseStartedAt = nil;
     }
 }
 
+
+#pragma mark - 安装盯梢
+
++ (NSString *)installedVersionAtBundleURL:(NSURL *)bundleURL {
+    if (!bundleURL) return nil;
+    NSData *data = [NSData dataWithContentsOfURL:[bundleURL URLByAppendingPathComponent:@"Info.plist"]];
+    if (!data.length) return nil;
+    id plist = [NSPropertyListSerialization propertyListWithData:data
+                                                        options:NSPropertyListImmutable
+                                                         format:NULL
+                                                          error:NULL];
+    if (![plist isKindOfClass:[NSDictionary class]]) return nil;
+    NSDictionary *info = plist;
+    return info[@"CFBundleShortVersionString"] ?: info[@"CFBundleVersion"];
+}
+
++ (void)watchInstallOfBundleURL:(NSURL *)bundleURL targetVersion:(NSString *)targetVersion {
+    if (!bundleURL || !targetVersion.length) return;
+
+    __block NSInteger ticks = 6;
+    [NSTimer scheduledTimerWithTimeInterval:10 repeats:YES block:^(NSTimer *timer) {
+        NSString *installed = [self installedVersionAtBundleURL:bundleURL];
+        if ([installed isEqualToString:targetVersion]) {
+            NSLog(@"[AppPro] 已降到 %@", installed);
+            [timer invalidate];
+            return;
+        }
+        if (--ticks <= 0) {
+            NSLog(@"[AppPro] 60 秒未见安装（当前 %@，目标 %@）", installed, targetVersion);
+            [timer invalidate];
+        }
+    }];
+}
+
 @end

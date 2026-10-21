@@ -16,4 +16,7 @@
             bundleID:(NSString *)bundleID
             completion:(void (^)(BOOL success, NSString *errorMessage))completion;
 
+/// 下单被受理不等于装上了：轻量轮询 bundle 版本号，只写日志，不占宿主
++ (void)watchInstallOfBundleURL:(NSURL *)bundleURL targetVersion:(NSString *)targetVersion;
+
 @end

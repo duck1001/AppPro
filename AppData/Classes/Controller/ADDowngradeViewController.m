@@ -9,6 +9,7 @@
 #import "ADStoreClient.h"
 #import "ADIPADownloader.h"
 #import "ADStoreInstaller.h"
+#import "ADStorefront.h"
 #import "ADHelper.h"
 #import "ADAppearance.h"
 
@@ -20,9 +21,6 @@
 @property (nonatomic, strong) NSArray<NSString *> *localIPAs;
 /// 版本号 -> 本地 IPA 路径（bundleID 与本 App 一致才收录）
 @property (nonatomic, strong) NSDictionary<NSString *, NSString *> *IPAForVersion;
-/// 商店下单后的安装盯梢
-@property (nonatomic, strong) NSString *installTargetVersion;
-@property (nonatomic, assign) NSInteger installWatchTicks;
 @end
 
 @implementation ADDowngradeViewController
@@ -99,7 +97,7 @@
 - (void)presentSimpleAlert:(NSString *)title message:(NSString *)message {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [[ADHelper topViewController] presentViewController:alert animated:YES completion:nil];
 }
 
 
@@ -181,6 +179,50 @@
         self.errorMessage = versions.count ? nil : errorMessage;
         [self.refreshControl endRefreshing];
         [self.tableView reloadData];
+        if (!versions.count) [self checkRegionAvailability];
+    }];
+}
+
+/// 拿不到版本时先分清是「源挂了」还是「这个区的 App Store 根本没有这个 App」
+- (void)checkRegionAvailability {
+    NSString *itemID = [self.appData storeItemID] ?: @"0";
+    __weak typeof(self) weakSelf = self;
+    [ADStorefront findCountryCodesForTrackID:itemID completion:^(NSArray<NSString *> *codes) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || !codes.count) return;
+
+        NSString *account = [ADStorefront accountCountryCode];
+        if ([codes containsObject:account]) return;   // 账号区有货，问题不在地区
+
+        NSMutableArray<NSString *> *names = [NSMutableArray array];
+        for (NSString *code in codes) {
+            [names addObject:[ADStorefront displayNameForCountryCode:code]];
+            if (names.count == 4) break;
+        }
+        NSString *message = [NSString stringWithFormat:
+            @"当前账号在%@区，该区 App Store 没有上架这个 App。\n\n"
+             "已上架地区：%@。\n\n"
+             "切到对应地区的账号后重新进入降级即可。",
+            [ADStorefront displayNameForCountryCode:account],
+            [names componentsJoinedByString:@"、"]];
+
+        UIAlertController *alert =
+            [UIAlertController alertControllerWithTitle:@"需要切换账号" message:message
+                                             preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"切换账号" style:UIAlertActionStyleDefault
+                                                handler:^(UIAlertAction *action) {
+            for (NSString *string in @[@"App-Prefs:APPLE_ACCOUNT&path=MEDIA_PURCHASES",
+                                       @"App-prefs:AppleID&path=MEDIA_PURCHASES",
+                                       @"App-Prefs:root=STORE"]) {
+                NSURL *url = [NSURL URLWithString:string];
+                if (url && [[UIApplication sharedApplication] canOpenURL:url]) {
+                    [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+                    return;
+                }
+            }
+        }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
     }];
 }
 
@@ -289,13 +331,18 @@
 
     // 2) 商店下单：SKUIItemStateCenter，系统自己下载覆盖安装
     NSLog(@"[AppPro] downgrade stage1 store track=%@ ext=%@", [self.appData storeItemID], v.externalID);
+    // 提交后立刻收起面板：后面要么系统弹密码框，要么跳 App Store，都不该被面板挡着
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [weakSelf dismissSelf];
+    });
+    [ADStoreInstaller watchInstallOfBundleURL:self.appData.bundleURL targetVersion:v.version];
     [ADStoreInstaller installTrackID:[self.appData storeItemID]
                           externalID:v.externalID
                             bundleID:self.appData.bundleIdentifier
                           completion:^(BOOL success, NSString *errorMessage) {
         if (success) {
             NSLog(@"[AppPro] 商店已受理 %@ (%@)", v.version, v.externalID);
-            [self watchInstallOfVersion:v.version];
             return;
         }
         NSLog(@"[AppPro] 商店拒绝: %@", errorMessage);
@@ -326,42 +373,7 @@
         }
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
-}
-
-/// 下单被受理不代表装上了：盯 bundle 版本号，60 秒没变就提示真正原因
-- (void)watchInstallOfVersion:(NSString *)targetVersion {
-    self.installTargetVersion = targetVersion;
-    self.installWatchTicks = 6;
-    [NSTimer scheduledTimerWithTimeInterval:10 target:self selector:@selector(tickInstallWatch:) userInfo:nil repeats:YES];
-}
-
-- (void)tickInstallWatch:(NSTimer *)timer {
-    NSString *installed = [self installedVersion];
-    if ([installed isEqualToString:self.installTargetVersion]) {
-        NSLog(@"[AppPro] 已降到 %@", installed);
-        [timer invalidate];
-        return;
-    }
-    if (--self.installWatchTicks <= 0) {
-        [timer invalidate];
-        [self presentSimpleAlert:@"下载未开始"
-                         message:@"商店受理了请求，但系统没有完成下载。\n"
-                                 "设置 › App Store › 密码设置 › 需要密码，改成「15 分钟后」"
-                                 "（「始终要求」会让每次下载都弹 iTunes 登录框）。"];
-    }
-}
-
-- (NSString *)installedVersion {
-    NSData *data = [NSData dataWithContentsOfURL:[self.appData.bundleURL URLByAppendingPathComponent:@"Info.plist"]];
-    if (!data.length) return nil;
-    id plist = [NSPropertyListSerialization propertyListWithData:data
-                                                        options:NSPropertyListImmutable
-                                                         format:NULL
-                                                          error:NULL];
-    if (![plist isKindOfClass:[NSDictionary class]]) return nil;
-    NSDictionary *info = plist;
-    return info[@"CFBundleShortVersionString"] ?: info[@"CFBundleVersion"];
+    [[ADHelper topViewController] presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)downloadFromSourcesForVersion:(ADStoreVersion *)v {
