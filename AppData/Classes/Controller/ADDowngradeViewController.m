@@ -305,7 +305,8 @@
 - (void)watchInstallOfVersion:(NSString *)targetVersion {
     __weak typeof(self) weakSelf = self;
     __block NSInteger remaining = 6;
-    void (^check)(void) = ^{
+    __block void (^check)(void);
+    check = ^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         NSString *installed = [self installedVersion];
