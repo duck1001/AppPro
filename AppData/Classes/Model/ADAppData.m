@@ -6,6 +6,9 @@
 //
 
 #import "ADAppData.h"
+#import "ADTCC.h"
+#import "ADTerminator.h"
+#import "NRFileManager.h"
 
 #import <unistd.h>
 #import <stdlib.h>
