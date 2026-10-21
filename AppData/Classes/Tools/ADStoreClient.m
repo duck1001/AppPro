@@ -7,6 +7,7 @@
 #import "ADSettings.h"
 
 #import <stdlib.h>
+#import "ADZipArchive.h"
 
 #pragma mark - Safe value helpers
 
@@ -337,8 +338,21 @@ static long long ADStoreLongLong(id value) {
 + (void)downloadFirstValidIPAFromURLs:(NSArray<NSString *> *)urls
                              progress:(void (^)(double))progress
                            completion:(void (^)(NSString *, NSString *))completion {
-    if (!urls.count) {
-        if (completion) completion(nil, @"无候选链接");
+    [self attemptDownloadFromURLs:urls index:0 lastError:nil completion:completion];
+}
+
++ (void)attemptDownloadFromURLs:(NSArray<NSString *> *)urls
+                          index:(NSInteger)index
+                      lastError:(NSString *)lastError
+                     completion:(void (^)(NSString *, NSString *))completion {
+    if (index >= (NSInteger)urls.count) {
+        if (completion) completion(nil, lastError ?: @"全部源无有效 IPA");
+        return;
+    }
+
+    NSURL *url = [NSURL URLWithString:urls[index]];
+    if (!url) {
+        [self attemptDownloadFromURLs:urls index:index + 1 lastError:lastError completion:completion];
         return;
     }
 
@@ -351,74 +365,49 @@ static long long ADStoreLongLong(id value) {
         session = [NSURLSession sessionWithConfiguration:config];
     });
 
-    NSMutableArray<NSURLRequest *> *requests = [NSMutableArray array];
-    for (NSString *string in urls) {
-        NSURL *url = [NSURL URLWithString:string];
-        if (!url) continue;
-        NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
-        request.timeoutInterval = 20;
-        [requests addObject:request];
-    }
+    NSURLSessionDownloadTask *task = [session downloadTaskWithURL:url completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
+        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        NSString *mime = response.MIMEType ?: @"";
 
-    __block NSInteger index = -1;
-    __block NSString *lastError = nil;
-    NSFileManager *manager = [NSFileManager defaultManager];
-
-    // 用局部递归实现“依次尝试”
-    __block void (^attempt)(NSInteger) = nil;
-    attempt = ^(NSInteger i) {
-        if (i >= (NSInteger)requests.count) {
+        if (error || status >= 400 || ![mime.lowercaseString containsString:@"zip"]) {
+            NSString *reason = error ? (error.localizedDescription ?: @"网络错误")
+                          : (status >= 400 ? [NSString stringWithFormat:@"HTTP %ld", (long)status]
+                                           : [NSString stringWithFormat:@"返回类型异常（%@）", mime]);
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(nil, lastError ?: @"全部源无有效 IPA");
+                [self attemptDownloadFromURLs:urls index:index + 1 lastError:reason completion:completion];
             });
             return;
         }
 
-        NSURLSessionDownloadTask *task = [session downloadTaskWithRequest:requests[i]
-            completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
-            NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-            NSString *mime = response.MIMEType ?: @"";
-
-            if (error || status >= 400 || ![mime.lowercaseString containsString:@"zip"]) {
-                // 明确失败，记录后试下一个
-                if (error) lastError = error.localizedDescription;
-                else if (status >= 400) lastError = [NSString stringWithFormat:@"HTTP %ld", (long)status];
-                else lastError = [NSString stringWithFormat:@"返回类型异常（%@）", mime];
-                dispatch_async(dispatch_get_main_queue(), ^{ attempt(i + 1); });
-                return;
-            }
-
-            // 先落盘再验 PK 头 + zip 结构
-            NSString *target = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"AppProCandidate%ld.ipa", (long)i]];
-            [manager removeItemAtPath:target error:nil];
-            NSError *moveError = nil;
-            [manager moveItemAtURL:location toURL:[NSURL fileURLWithPath:target] error:&moveError];
-            if (moveError) {
-                lastError = @"保存失败";
-                dispatch_async(dispatch_get_main_queue(), ^{ attempt(i + 1); });
-                return;
-            }
-
-            // 内容校验：必须是有效 zip 且含 Payload/.app
-            BOOL valid = [ADZipArchive extractArchiveAtPath:target
-                                                toDirectory:[NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProValidate"]
-                                              matchingName:@"Info.plist"
-                                                     error:nil];
-            if (!valid) {
-                [manager removeItemAtPath:target error:nil];
-                lastError = @"内容不是有效 IPA";
-                dispatch_async(dispatch_get_main_queue(), ^{ attempt(i + 1); });
-                return;
-            }
-
+        NSString *target = [NSTemporaryDirectory() stringByAppendingPathComponent:[NSString stringWithFormat:@"AppProCandidate%ld.ipa", (long)index]];
+        NSFileManager *manager = [NSFileManager defaultManager];
+        [manager removeItemAtPath:target error:nil];
+        NSError *moveError = nil;
+        [manager moveItemAtURL:location toURL:[NSURL fileURLWithPath:target] error:&moveError];
+        if (moveError) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (completion) completion(target, nil);
+                [self attemptDownloadFromURLs:urls index:index + 1 lastError:@"保存失败" completion:completion];
             });
-        }];
-        [task resume];
-    };
+            return;
+        }
 
-    dispatch_async(dispatch_get_main_queue(), ^{ attempt(0); });
+        BOOL valid = [ADZipArchive extractArchiveAtPath:target
+                                            toDirectory:[NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProValidate"]
+                                          matchingName:@"Info.plist"
+                                                 error:nil];
+        if (!valid) {
+            [manager removeItemAtPath:target error:nil];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self attemptDownloadFromURLs:urls index:index + 1 lastError:@"内容不是有效 IPA" completion:completion];
+            });
+            return;
+        }
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(target, nil);
+        });
+    }];
+    [task resume];
 }
 
 @end
