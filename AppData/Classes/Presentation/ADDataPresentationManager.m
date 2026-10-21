@@ -46,7 +46,7 @@
 
 - (instancetype)init {
     if (self = [super init]) {
-        self.animationDuration = 0.25;
+        self.animationDuration = 0.38;
         
         self.screenPercentage = 66.66;
         

@@ -267,7 +267,16 @@
 }
 
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
-    if ([touch.view isKindOfClass:NSClassFromString(@"UITableViewCellContentView")]) {
+    // 面板本体上的任何点击都不该关菜单：
+    // 单元格、表头、右侧箭头、路径行、空白处……原来只排除了 UITableViewCellContentView，
+    // 所以点表头 / 点行的空白区域会冒泡到 self.view 的 tap 手势，把面板关掉。
+    UIView *touchView = touch.view;
+    // 只拦「点按」；下滑关闭面板的手势保持原样
+    if ([gestureRecognizer isKindOfClass:[UITapGestureRecognizer class]] &&
+        touchView && [touchView isDescendantOfView:self.contentView]) {
+        return NO;
+    }
+    if ([touchView isKindOfClass:NSClassFromString(@"UITableViewCellContentView")]) {
         return NO;
     }
     return YES;
