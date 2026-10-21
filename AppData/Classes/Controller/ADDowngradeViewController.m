@@ -284,46 +284,57 @@
         return;
     }
 
-    // 2) AppStoreDaemon 私有下单（静默，成功即覆盖安装）
+    // 2) AppStoreDaemon 私有下单：怼 buyParams，成功即由系统自行下载覆盖安装
     NSLog(@"[AppPro] downgrade stage1 ASD track=%@ ext=%@", [self.appData storeItemID], v.externalID);
     [ADStoreInstaller installTrackID:[self.appData storeItemID]
                           externalID:v.externalID
                             bundleID:self.appData.bundleIdentifier
                           completion:^(BOOL success, NSString *errorMessage) {
         if (success) {
-            NSLog(@"[AppPro] ASD purchase accepted");
+            NSLog(@"[AppPro] ASD purchase accepted: %@ %@", v.version, v.externalID);
+            [self watchInstallOfVersion:v.version];
             return;
         }
         NSLog(@"[AppPro] ASD failed: %@", errorMessage);
-
-        // 3) 交给 App Store 用同一个 appExtVrsId 下单：系统弹原生密码 / 面容
-        BOOL opened = [self openStoreWithVersion:v];
-        NSLog(@"[AppPro] store url opened=%d", opened);
-        if (opened) return;
-
-        // 4) 最后才走源直链下载
+        // 3) 源直链兜底，不再跳 App Store
         [self downloadFromSourcesForVersion:v];
     }];
 }
 
-- (BOOL)openStoreWithVersion:(ADStoreVersion *)version {
-    NSString *trackID = [self.appData storeItemID];
-    NSString *externalID = version.externalID ?: @"";
-    if (!trackID.length || [trackID isEqualToString:@"0"] || !externalID.length) return NO;
-
-    NSArray<NSString *> *candidates = @[
-        [NSString stringWithFormat:@"itms-apps://buy.itunes.apple.com/WebObjects/MZBuy.woa/wa/buyProduct?id=%@&mt=8&externalVersionId=%@", trackID, externalID],
-        [NSString stringWithFormat:@"itms-services://?action=purchaseIntent&bundleId=%@&appAdamId=%@&externalVersionId=%@", self.appData.bundleIdentifier, trackID, externalID],
-    ];
-    for (NSString *string in candidates) {
-        NSURL *url = [NSURL URLWithString:string];
-        if (!url) continue;
-        if ([[UIApplication sharedApplication] canOpenURL:url]) {
-            [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
-            return YES;
+/// 下单被受理不代表装上了：盯 bundle 版本号，60 秒没变就提示真正原因
+- (void)watchInstallOfVersion:(NSString *)targetVersion {
+    __weak typeof(self) weakSelf = self;
+    __block NSInteger remaining = 6;
+    void (^check)(void) = ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        NSString *installed = [self installedVersion];
+        if ([installed isEqualToString:targetVersion]) {
+            NSLog(@"[AppPro] 已降到 %@", installed);
+            return;
         }
-    }
-    return NO;
+        if (--remaining <= 0) {
+            [self presentSimpleAlert:@"下载未开始"
+                             message:@"商店受理了请求，但系统没有完成下载。\n"
+                                     "设置 › App Store › 密码设置 › 需要密码，改成「15 分钟后」"
+                                     "（「始终要求」会让每次下载都弹 iTunes 登录框）。"];
+            return;
+        }
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), check);
+    };
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), check);
+}
+
+- (NSString *)installedVersion {
+    NSData *data = [NSData dataWithContentsOfURL:[self.appData.bundleURL URLByAppendingPathComponent:@"Info.plist"]];
+    if (!data.length) return nil;
+    id plist = [NSPropertyListSerialization propertyListWithData:data
+                                                        options:NSPropertyListImmutable
+                                                         format:NULL
+                                                          error:NULL];
+    if (![plist isKindOfClass:[NSDictionary class]]) return nil;
+    NSDictionary *info = plist;
+    return info[@"CFBundleShortVersionString"] ?: info[@"CFBundleVersion"];
 }
 
 - (void)downloadFromSourcesForVersion:(ADStoreVersion *)v {
