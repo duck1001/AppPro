@@ -44,16 +44,16 @@
 
 #pragma mark - Colors
 
+// 面板毛玻璃的透明度阶梯（越靠前越透）：
+//   SystemUltraThinMaterial < SystemThinMaterial < SystemMaterial < SystemThickMaterial
+// 深色原来用的是 UIBlurEffectStyleDark（≈ regular 的实度），
+// 现在统一走 ThinMaterial，跟浅色一个厚度，透一点点但文字仍然压得住。
 - (UIBlurEffectStyle)blurEffectStyle {
-    if (self.isDarkStyle) {
-        return UIBlurEffectStyleDark;
-    } else {
-        if (@available(iOS 13.0, *)) {
-            return UIBlurEffectStyleSystemThinMaterialLight;
-        } else {
-            return UIBlurEffectStyleLight;
-        }
+    if (@available(iOS 13.0, *)) {
+        return self.isDarkStyle ? UIBlurEffectStyleSystemThinMaterialDark
+                                : UIBlurEffectStyleSystemThinMaterialLight;
     }
+    return self.isDarkStyle ? UIBlurEffectStyleDark : UIBlurEffectStyleLight;
 }
 
 - (UIColor *)primaryTextColor {
