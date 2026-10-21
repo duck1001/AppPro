@@ -6,6 +6,7 @@
 //
 
 #import <UIKit/UIKit.h>
+#import "ADSettings.h"
 
 #ifndef kStoreSource
 #define kStoreSource @"ADStoreSource"
