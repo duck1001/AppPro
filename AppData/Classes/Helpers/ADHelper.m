@@ -261,13 +261,6 @@ extern char **environ;
 
 #pragma mark - IPA 安装（原地覆盖）
 
-+ (NSString *)unzipPath {
-    for (NSString *path in @[@"/var/jb/usr/bin/unzip", @"/usr/bin/unzip", @"/bin/unzip"]) {
-        if ([[NSFileManager defaultManager] isExecutableFileAtPath:path]) return path;
-    }
-    return nil;
-}
-
 + (NSDictionary *)infoPlistForIPAAtPath:(NSString *)path {
     if (!path.length) return nil;
     NSString *workDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProMeta"];
