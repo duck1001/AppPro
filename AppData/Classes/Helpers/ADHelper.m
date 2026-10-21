@@ -124,7 +124,8 @@ extern char **environ;
     if (@available(iOS 13.0, *)) {
         image = [self sfSymbol:symbolName pointSize:20.0];
     }
-    return image ?: [self imageNamed:fallbackName];
+    if (image) return image;
+    return fallbackName.length ? [self imageNamed:fallbackName] : nil;
 }
 
 

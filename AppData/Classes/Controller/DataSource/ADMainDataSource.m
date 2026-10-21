@@ -151,7 +151,7 @@
                 // Clear Caches
                 [actionsBar addItemWithTitle:@"清除缓存"
                                 detail:@"载入中..."
-                                 image:[ADHelper actionImage:@"trash.slash" fallback:@"ClearCache"]
+                                 image:[ADHelper actionImage:@"trash.slash" fallback:nil]
                                      handler:^{
                     NSInteger itemIndex = 1;
                     [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
@@ -199,7 +199,7 @@
                 // Reset Permissions
                 [actionsBar addItemWithTitle:@"重置权限"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count]
-                                       image:[ADHelper actionImage:@"hand.raised.slash" fallback:@"ResetPermissions"]
+                                       image:[ADHelper actionImage:@"hand.raised.slash" fallback:nil]
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"重置权限" message:[self permissionsSummary] confirmTitle:@"重置" confirmHandler:^{
@@ -217,7 +217,7 @@
                 // 降级
                 [actionsBar addItemWithTitle:@"降级"
                                       detail:self.appData.version
-                                       image:[ADHelper actionImage:@"arrow.down.circle" fallback:@"OffloadApp"]
+                                       image:[ADHelper actionImage:@"arrow.down.circle" fallback:nil]
                                      handler:^{
                     [self presentDowngradeList];
                 }];
@@ -232,7 +232,7 @@
                 BOOL removable = self.appData.isRemovable;
                 [actionsBar addItemWithTitle:@"卸载"
                                       detail:(removable ? (keepData ? @"保留数据" : @"含数据") : @"系统应用")
-                                       image:[ADHelper actionImage:@"trash.fill" fallback:@"OffloadApp"]
+                                       image:[ADHelper actionImage:@"trash.fill" fallback:nil]
                                      handler:^{
                     BOOL keep = [ADSettings uninstallKeepData];
                     [self confirmUninstallKeepingData:keep];
