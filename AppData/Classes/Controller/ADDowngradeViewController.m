@@ -20,6 +20,9 @@
 @property (nonatomic, strong) NSArray<NSString *> *localIPAs;
 /// 版本号 -> 本地 IPA 路径（bundleID 与本 App 一致才收录）
 @property (nonatomic, strong) NSDictionary<NSString *, NSString *> *IPAForVersion;
+/// 商店下单后的安装盯梢
+@property (nonatomic, strong) NSString *installTargetVersion;
+@property (nonatomic, assign) NSInteger installWatchTicks;
 @end
 
 @implementation ADDowngradeViewController
@@ -303,27 +306,25 @@
 
 /// 下单被受理不代表装上了：盯 bundle 版本号，60 秒没变就提示真正原因
 - (void)watchInstallOfVersion:(NSString *)targetVersion {
-    __weak typeof(self) weakSelf = self;
-    __block NSInteger remaining = 6;
-    __block void (^check)(void);
-    check = ^{
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        NSString *installed = [self installedVersion];
-        if ([installed isEqualToString:targetVersion]) {
-            NSLog(@"[AppPro] 已降到 %@", installed);
-            return;
-        }
-        if (--remaining <= 0) {
-            [self presentSimpleAlert:@"下载未开始"
-                             message:@"商店受理了请求，但系统没有完成下载。\n"
-                                     "设置 › App Store › 密码设置 › 需要密码，改成「15 分钟后」"
-                                     "（「始终要求」会让每次下载都弹 iTunes 登录框）。"];
-            return;
-        }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), check);
-    };
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), check);
+    self.installTargetVersion = targetVersion;
+    self.installWatchTicks = 6;
+    [NSTimer scheduledTimerWithTimeInterval:10 target:self selector:@selector(tickInstallWatch:) userInfo:nil repeats:YES];
+}
+
+- (void)tickInstallWatch:(NSTimer *)timer {
+    NSString *installed = [self installedVersion];
+    if ([installed isEqualToString:self.installTargetVersion]) {
+        NSLog(@"[AppPro] 已降到 %@", installed);
+        [timer invalidate];
+        return;
+    }
+    if (--self.installWatchTicks <= 0) {
+        [timer invalidate];
+        [self presentSimpleAlert:@"下载未开始"
+                         message:@"商店受理了请求，但系统没有完成下载。\n"
+                                 "设置 › App Store › 密码设置 › 需要密码，改成「15 分钟后」"
+                                 "（「始终要求」会让每次下载都弹 iTunes 登录框）。"];
+    }
 }
 
 - (NSString *)installedVersion {
