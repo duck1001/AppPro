@@ -7,6 +7,7 @@
 
 #import "ADDowngradeViewController.h"
 #import "ADStoreClient.h"
+#import "ADIPADownloader.h"
 #import "ADHelper.h"
 #import "ADAppearance.h"
 
@@ -14,7 +15,6 @@
 @property (nonatomic, strong) ADAppData *appData;
 @property (nonatomic, strong) NSArray<ADStoreVersion *> *versions;
 @property (nonatomic, strong) NSString *errorMessage;
-@property (nonatomic, strong) NSString *noteMessage;
 @property (nonatomic, assign) BOOL loading;
 @property (nonatomic, strong) NSArray<NSString *> *localIPAs;
 /// 版本号 -> 本地 IPA 路径（bundleID 与本 App 一致才收录）
@@ -163,7 +163,6 @@
     [self reloadLocalIPAs];
     self.loading = YES;
     self.errorMessage = nil;
-    self.noteMessage = nil;
     [self.tableView reloadData];
 
     NSString *bundleID = self.appData.bundleIdentifier ?: @"";
@@ -284,15 +283,13 @@
     }
 
     // 依次尝试各源的下载端点，拿到有效 IPA 就地覆盖安装
-    NSArray<NSString *> *urls = [ADStoreClient candidateDownloadURLsForVersion:v trackID:[self.appData storeItemID]];
+    NSArray<NSString *> *urls = [ADIPADownloader candidateURLsForVersion:v trackID:[self.appData storeItemID]];
     if (!urls.count) return;
 
     UIAlertController *hud = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"正在获取 %@…", v.version] message:nil preferredStyle:UIAlertControllerStyleAlert];
     [self presentViewController:hud animated:YES completion:nil];
 
-    [ADStoreClient downloadFirstValidIPAFromURLs:urls
-                                        progress:nil
-                                      completion:^(NSString *validPath, NSString *errorMessage) {
+    [ADIPADownloader downloadFirstValidIPAFromURLs:urls completion:^(NSString *validPath, NSString *errorMessage) {
         [hud dismissViewControllerAnimated:YES completion:^{
             if (validPath.length) {
                 [self installIPAFileAtPath:validPath version:v.version];

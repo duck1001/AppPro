@@ -151,20 +151,6 @@ extern char **environ;
     return items;
 }
 
-+ (unsigned long long)directorySize:(NSURL *)url {
-    unsigned long long total = 0;
-    NSDirectoryEnumerator *en = [[NSFileManager defaultManager] enumeratorAtURL:url
-                                                    includingPropertiesForKeys:@[NSURLFileSizeKey]
-                                                                       options:0
-                                                                  errorHandler:nil];
-    for (NSURL *file in en) {
-        NSNumber *size = nil;
-        [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
-        total += size.unsignedLongLongValue;
-    }
-    return total;
-}
-
 + (void)clearDirectoryContents:(NSURL *)dir {
     NSFileManager *fm = [NSFileManager defaultManager];
     NSArray *children = [fm contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];

@@ -38,14 +38,6 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 - (void)fetchVersionsFromAgzyForTrackID:(unsigned long long)trackID
                              completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;
 
-/// 按当前源与备源生成候选下载 URL（/download/{trackId}/{versionId}）
-+ (NSArray<NSString *> *)candidateDownloadURLsForVersion:(ADStoreVersion *)version trackID:(NSString *)trackID;
-
-/// 依次下载，第一个通过 zip 头校验的保存为临时 IPA 并返回路径
-+ (void)downloadFirstValidIPAFromURLs:(NSArray<NSString *> *)urls
-                             progress:(void (^)(double progress))progress
-                           completion:(void (^)(NSString *validPath, NSString *errorMessage))completion;
-
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
                           itemID:(NSString *)itemID
                       completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;
