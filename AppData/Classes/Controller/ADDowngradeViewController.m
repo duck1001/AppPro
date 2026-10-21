@@ -287,21 +287,46 @@
         return;
     }
 
-    // 2) AppStoreDaemon 私有下单：怼 buyParams，成功即由系统自行下载覆盖安装
-    NSLog(@"[AppPro] downgrade stage1 ASD track=%@ ext=%@", [self.appData storeItemID], v.externalID);
+    // 2) 商店下单：SKUIItemStateCenter，系统自己下载覆盖安装
+    NSLog(@"[AppPro] downgrade stage1 store track=%@ ext=%@", [self.appData storeItemID], v.externalID);
     [ADStoreInstaller installTrackID:[self.appData storeItemID]
                           externalID:v.externalID
                             bundleID:self.appData.bundleIdentifier
                           completion:^(BOOL success, NSString *errorMessage) {
         if (success) {
-            NSLog(@"[AppPro] ASD purchase accepted: %@ %@", v.version, v.externalID);
+            NSLog(@"[AppPro] 商店已受理 %@ (%@)", v.version, v.externalID);
             [self watchInstallOfVersion:v.version];
             return;
         }
-        NSLog(@"[AppPro] ASD failed: %@", errorMessage);
-        // 3) 源直链兜底，不再跳 App Store
-        [self downloadFromSourcesForVersion:v];
+        NSLog(@"[AppPro] 商店拒绝: %@", errorMessage);
+        [self presentStoreFailure:errorMessage ?: @"商店拒绝了该请求"];
     }];
+}
+
+/// 失败提示里直接给「免密设置」，这是唯一能永久消掉密码框的开关
+- (void)presentStoreFailure:(NSString *)message {
+    UIAlertController *alert =
+        [UIAlertController alertControllerWithTitle:@"降级失败"
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"免密设置"
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction *action) {
+        NSArray<NSString *> *urls = @[
+            @"App-Prefs:APPLE_ACCOUNT&path=MEDIA_PURCHASES",
+            @"App-prefs:AppleID&path=MEDIA_PURCHASES",
+            @"App-Prefs:root=STORE",
+        ];
+        for (NSString *string in urls) {
+            NSURL *url = [NSURL URLWithString:string];
+            if (url && [[UIApplication sharedApplication] canOpenURL:url]) {
+                [[UIApplication sharedApplication] openURL:url options:@{} completionHandler:nil];
+                return;
+            }
+        }
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 /// 下单被受理不代表装上了：盯 bundle 版本号，60 秒没变就提示真正原因
