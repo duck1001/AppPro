@@ -1,6 +1,6 @@
 Package: com.milkway.apppro
 Name: App Pro
-Version: 0.0.13
+Version: 0.0.14
 Description: View & Manage Applications Data from your Home Screen (iOS 15-16)
 Section: Tweaks
 Depends: mobilesubstrate, preferenceloader
