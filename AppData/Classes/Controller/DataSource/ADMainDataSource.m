@@ -106,7 +106,7 @@
                 // Clear Badge
                 [actionsBar addItemWithTitle:@"角标"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData appBadgeCount]]
-                                       image:[ADHelper actionImage:@"app.badge.fill" fallback:@"ClearBadge"]
+                                       image:[ADHelper actionImage:@"app.badge.fill" fallback:nil]
                                      handler:^{
                     UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"角标"
                                                                                              message:[NSString stringWithFormat:@"更新或清除应用角标数字"]
@@ -173,7 +173,7 @@
                 // Clear App Data
                 [actionsBar addItemWithTitle:@"清除数据"
                                       detail:@"载入中..."
-                                       image:[ADHelper actionImage:@"clear.fill" fallback:@"ClearData"]
+                                       image:[ADHelper actionImage:@"clear.fill" fallback:nil]
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"清除应用数据" message:@"删除 Library / Documents，不影响 App Groups。" confirmTitle:@"清除" confirmHandler:^{
