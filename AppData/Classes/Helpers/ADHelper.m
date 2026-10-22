@@ -164,10 +164,8 @@ extern char **environ;
                 NSURL *container = [proxy respondsToSelector:@selector(dataContainerURL)] ? [proxy valueForKey:@"dataContainerURL"] : nil;
                 if (![container isKindOfClass:[NSURL class]]) continue;
 
-                // 系统应用本体在 /System 或 /Applications 下，容器不参与清理
-                NSURL *bundleURL = [proxy respondsToSelector:@selector(bundleURL)] ? [proxy valueForKey:@"bundleURL"] : nil;
-                NSString *bundlePath = [bundleURL isKindOfClass:[NSURL class]] ? bundleURL.path : @"";
-                if ([bundlePath hasPrefix:@"/System/"] || [bundlePath hasPrefix:@"/Applications/"] || [bundlePath hasPrefix:@"/var/jb/Applications/"]) continue;
+                // 只跳过固件自带的系统应用；/Applications 下的 deb 应用照常参与清理
+                if ([bundlePath hasPrefix:@"/System/"] || [bundlePath hasPrefix:@"/var/jb/Applications/"]) continue;
 
                 [items addObject:container];
             }
