@@ -235,15 +235,12 @@
 }
 
 - (BOOL)isRemovable {
-    // 系统应用不可删；jbroot 里的越狱商店应用（Sileo/Zebra 装的 deb）也不可删
-    // —— 它们由包管理器管理，直接删目录会留下残留，正确做法是在 Sileo 里卸载。
+    // 仅 App Store 与巨魔/侧载应用可删；
+    // 系统应用、jbroot 里的越狱商店 deb 应用（由 Sileo/Zebra 管理）一律不可删。
     if (self.installType == ADAppInstallTypeSystem) return NO;
-    NSString *path = self.bundleURL.path ?: @"";
-    for (NSString *root in [ADHelper jbrootPaths]) {
-        NSString *appsDir = [root stringByAppendingPathComponent:@"/Applications/"];
-        if (appsDir.length && [path hasPrefix:appsDir]) return NO;
-    }
-    return YES;
+    if (self.installType == ADAppInstallTypeAppStore) return YES;
+    if (self.installType == ADAppInstallTypeTrollStore) return YES;
+    return NO;
 }
 
 #pragma mark - AppStore

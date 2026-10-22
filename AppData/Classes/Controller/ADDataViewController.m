@@ -280,18 +280,10 @@
         return NO;
     }
 
-    // 上下滑关闭：只在当前表格已滚到对应尽头时才接管（上滑=已到底，下滑=已到顶），
-    // 否则让给表格正常滚动
-    if ([gestureRecognizer isKindOfClass:[UISwipeGestureRecognizer class]] &&
-        touchView && [touchView isDescendantOfView:self.contentView]) {
-        UITableView *active = self.tableView.hidden ? self.moreTableView : self.tableView;
-        UISwipeGestureRecognizer *swipe = (UISwipeGestureRecognizer *)gestureRecognizer;
-        CGFloat offset = active.contentOffset.y;
-        CGFloat maxOffset = active.contentSize.height - active.bounds.size.height + active.contentInset.bottom;
-        BOOL atBottom = offset >= maxOffset - 1;
-        BOOL atTop    = offset <= 1;
-        if (swipe.direction == UISwipeGestureRecognizerDirectionUp && !atBottom) return NO;
-        if (swipe.direction == UISwipeGestureRecognizerDirectionDown && !atTop) return NO;
+    // 面板内的滑动全部让给表格滚动，不再参与关闭；
+    // 关闭方式 = 面板外遮罩点按 / 面板外区域上下滑 / 右上角关闭键
+    if (touchView && [touchView isDescendantOfView:self.contentView]) {
+        if ([gestureRecognizer isKindOfClass:[UISwipeGestureRecognizer class]]) return NO;
     }
 
     if ([touchView isKindOfClass:NSClassFromString(@"UITableViewCellContentView")]) {
