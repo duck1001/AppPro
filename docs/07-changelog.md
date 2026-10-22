@@ -16,5 +16,6 @@
 | 0.0.36 | 弹簧转场（transform）；死代码清理 -451 行；删除三个无用图标 |
 | 0.0.37 | 修复弹出闪透明（模糊重建 / 光栅化 / 延迟布局）；深色模糊改 ThinMaterial |
 | 0.0.38 | 面板内点按不再误关菜单；转场 0.25s → 0.38s |
+| 0.0.39 | **删除白名单收紧**（仅 App Store / 巨魔可删）；**jbroot 路径特征匹配**（`.jbroot-<HEX>/Applications/` → 系统类，不再依赖目录扫描，解决 SpringBoard 沙盒下列不出 `.jbroot-*` 的问题）；更多信息页可滚到底、面板内滑动不再误关；目录跳转提速（去 deselect 动画 + 免 `canOpenURL` 探测）；删除 ClearBadge/ClearData 未用图标；docs/ 文档库 |
 
 ---

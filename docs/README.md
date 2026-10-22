@@ -12,6 +12,19 @@
 | 文件 | 内容 |
 |---|---|
 | [01-overview.md](01-overview.md) | 项目定位、三条设计约束、"实现入口不实现能力"的思路 |
+
+### 当前删除/降级规则速查
+
+| 应用来源 | 判定 | 卸载 | 降级 |
+|---|---|---|---|
+| 固件自带 `/System/` | System | ❌ | ❌ |
+| **jbroot 内 `.jbroot-<HEX>/Applications/`**（Sileo/Zebra deb） | System | ❌ | ❌ |
+| App Store（收据 / iTunesMetadata / vendable） | AppStore | ✅ | ✅ |
+| 无签名无描述文件（巨魔/侧载，含真巨魔） | TrollStore | ✅ | ❌ |
+
+jbroot 匹配是**纯字符串模式**（`.jbroot-` + 8 位以上 HEX + `/Applications/`），
+不做任何目录列举——SpringBoard 沙盒下列不出 `/var/containers/Bundle/Application` 的
+`.jbroot-*` 条目，目录扫描方案在 tweak 内无效。
 | [02-architecture.md](02-architecture.md) | 目录结构、构建与 CI、hook 一览、面板生命周期、转场与动画参数 |
 | [03-features.md](03-features.md) | 功能清单：体积统计、清缓存、权限、改名、卸载、黑名单、快捷菜单 |
 | [04-downgrade.md](04-downgrade.md) | 降级全链路：版本源、trackId 解析、buyParams、SKUIItemStateCenter |
@@ -52,6 +65,6 @@
 
 ## 当前版本
 
-`0.0.38` · dylib 680 KB（arm64 + arm64e 两个切片） · deb 约 190 KB
+`0.0.39` · dylib 696 KB（arm64 + arm64e 两个切片） · deb 约 192 KB
 
 构建：GitHub Actions，`THEOS_PACKAGE_SCHEME=roothide`，产物 `*_iphoneos-arm64e.deb`。

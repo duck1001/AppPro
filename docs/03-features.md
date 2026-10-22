@@ -49,12 +49,15 @@
 
 ### 7.5 卸载
 
+**可删除白名单**（`isRemovable`）：仅 App Store 与巨魔/侧载两类返回 YES；
+系统类（含 jbroot 内 Sileo/Zebra 装的 deb，由包管理器管理）一律灰。
+
 两种方式，由设置页 `ADUninstallKeepData` 决定默认值：
 
 | 方式 | 实现 |
 |---|---|
-| 保留数据 | `uninstallApplication:withOptions:` 只删 bundle |
-| 彻底删除 | 删 bundle + 数据容器；巨魔应用系统卸载失败时直接删目录 |
+| 保留数据 | App Store 应用走 `IXAppInstallCoordinator demote`；巨魔直接删 .app，容器不动 |
+| 彻底删除 | `LSApplicationWorkspace uninstallApplication:withOptions:`（函数指针调用）；失败时巨魔退回直接删目录+容器 |
 
 ```objc
 // 返回 BOOL 的私有方法必须用函数指针取，不能 performSelector

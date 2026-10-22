@@ -38,13 +38,23 @@
 
 这两类删掉都会出问题，删之前必须人工确认。
 
-### 11.6 roothide 构建
+### 11.6 jbroot 路径适配（重要）
+
+- RootHide 的 jbroot 目录带随机后缀 `.jbroot-XXXXXXXX`，**每次重启都变**，绝不能写死
+- **SpringBoard 沙盒下列不出** `/var/containers/Bundle/Application` 的 `.jbroot-*` 条目
+  （`contentsOfDirectoryAtPath:` 返回空）——基于目录扫描的探测在 tweak 内全部失效
+- 唯一可靠方案：对 `bundleURL.path` 做字符串模式匹配
+  `.jbroot-` + 8 位以上 HEX + `/Applications/` → 系统类（不可删/不可降级）
+- 普通巨魔应用的 UUID 目录（大写 HEX 带连字符）不会误伤该模式
+- 已验证路径：`/var/containers/Bundle/Application/.jbroot-879CB790BFBDD1EF/Applications/Minis.app`
+
+### 11.7 roothide 构建
 
 - 必须整仓 clone `roothide/theos --recursive`，vendor 子模块带 roothide 的 headers/lib/mod
 - 不能在主 theos 上叠补丁
 - 安装后的进程名/路径与 rootful 不同，`INSTALL_TARGET_PROCESSES = SpringBoard` 不变
 
-### 11.7 其它
+### 11.8 其它
 
 - `layout/Library/PreferenceLoader/Preferences/AppProPrefs.plist` 的 `detail` 字段必须是
   **控制器类名**，写成中文标签会导致设置页报"未能载入软件包"
