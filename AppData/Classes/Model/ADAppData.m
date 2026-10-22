@@ -190,11 +190,22 @@
         if ([proxyURL isKindOfClass:[NSURL class]]) path = proxyURL.path ?: @"";
     }
 
-    // 系统应用：/System 下（随固件），roothide 的 /var/jb/Applications 同理。
-    // 注意：/Applications/ 不再当作"系统位"——越狱商店（Sileo/Zebra）装的 deb 应用
-    // 也装在那里，之前把它们判成系统应用，卸载键被灰掉了。
-    for (NSString *prefix in @[@"/System/", @"/var/jb/Applications/"]) {
-        if ([path hasPrefix:prefix]) return ADAppInstallTypeSystem;
+    // 系统应用 = 固件自带的 /System/，以及 RootHide jbroot 里的 Applications
+    // （实际路径形如 /var/containers/Bundle/Application/.jbroot-XXXXXXXX/Applications，
+    //   随机段重启会变，所以走 ADHelper.jbrootPaths 现扫，不写死）
+    // 注意：/Applications/ 不算系统位——越狱商店（Sileo/Zebra）的 deb 应用也装在那里，
+    // 之前误判成系统应用导致卸载键灰掉。
+    if ([path hasPrefix:@"/System/"]) return ADAppInstallTypeSystem;
+    for (NSString *root in [ADHelper jbrootPaths]) {
+        if ([path hasPrefix:[root stringByAppendingPathComponent:@"/Applications/"]] ||
+            [path hasPrefix:[root stringByAppendingPathComponent:@"/var/jb/Applications/"]]) {
+            return ADAppInstallTypeSystem;
+        }
+        // jbroot 根本身（例如 /var/jb 自身指向 jbroot）下的 Applications
+        if ([path hasPrefix:[root stringByAppendingPathComponent:@"/"]]) {
+            NSString *relative = [path substringFromIndex:root.length];
+            if ([relative hasPrefix:@"/Applications/"]) return ADAppInstallTypeSystem;
+        }
     }
 
     NSFileManager *manager = [NSFileManager defaultManager];

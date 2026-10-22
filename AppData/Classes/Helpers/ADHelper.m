@@ -24,6 +24,39 @@ extern char **environ;
 
 @implementation ADHelper
 
+
++ (NSArray<NSString *> *)jbrootPaths {
+    static NSArray *cached;
+    static NSDate *cachedAt;
+    // 同一次运行里 10 秒内复用（重启后 dylib 会重载，静态变量归零，不存在跨重启脏缓存）
+    if (cached && cachedAt && -[cachedAt timeIntervalSinceNow] > -10) return cached;
+
+    NSMutableArray *roots = [NSMutableArray array];
+    NSFileManager *fm = [NSFileManager defaultManager];
+
+    // 1) /var/mobile/Containers/Shared/AppGroup/.jbroot-*
+    for (NSString *name in [fm contentsOfDirectoryAtPath:@"/var/mobile/Containers/Shared/AppGroup" error:nil]) {
+        if ([name hasPrefix:@".jbroot-"]) {
+            [roots addObject:[@"/var/mobile/Containers/Shared/AppGroup" stringByAppendingPathComponent:name]];
+        }
+    }
+    // 2) /var/containers/Bundle/Application/.jbroot-*
+    for (NSString *name in [fm contentsOfDirectoryAtPath:@"/var/containers/Bundle/Application" error:nil]) {
+        if ([name hasPrefix:@".jbroot-"]) {
+            [roots addObject:[@"/var/containers/Bundle/Application" stringByAppendingPathComponent:name]];
+        }
+    }
+    // 3) /var/jb 符号链接（如果存在，指向当前 jbroot）
+    if ([fm fileExistsAtPath:@"/var/jb"]) [roots addObject:@"/var/jb"];
+    // 4) 环境变量
+    NSString *env = NSProcessInfo.processInfo.environment[@"JBROOT"];
+    if (env.length) [roots addObject:env];
+
+    cached = [roots copy];
+    cachedAt = [NSDate date];
+    return cached;
+}
+
 + (UIViewController *)topViewController {
     UIWindow *window = nil;
     for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
@@ -164,8 +197,16 @@ extern char **environ;
                 NSURL *container = [proxy respondsToSelector:@selector(dataContainerURL)] ? [proxy valueForKey:@"dataContainerURL"] : nil;
                 if (![container isKindOfClass:[NSURL class]]) continue;
 
-                // 只跳过固件自带的系统应用；/Applications 下的 deb 应用照常参与清理
-                if ([bundlePath hasPrefix:@"/System/"] || [bundlePath hasPrefix:@"/var/jb/Applications/"]) continue;
+                // 只跳过固件自带 + jbroot 里的系统位应用；/Applications 下的 deb 应用照常清理
+                BOOL systemApp = [bundlePath hasPrefix:@"/System/"];
+                if (!systemApp) {
+                    for (NSString *root in [self jbrootPaths]) {
+                        if ([bundlePath hasPrefix:root] && [bundlePath containsString:@"/Applications/"]) {
+                            systemApp = YES; break;
+                        }
+                    }
+                }
+                if (systemApp) continue;
 
                 [items addObject:container];
             }

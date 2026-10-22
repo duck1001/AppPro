@@ -19,6 +19,10 @@
 /// 最顶层的可 present 控制器（面板关掉之后也要能弹提示）
 + (UIViewController *)topViewController;
 
+/// RootHide jbroot 实际路径（含 .jbroot-XXXXXXXX 随机段，重启会变），每次调用现扫。
+/// 找不到返回空数组（非 roothide 环境或目录结构变化）。
++ (NSArray<NSString *> *)jbrootPaths;
+
 + (UIImage *)imageNamed:(NSString *)imageName;
 + (UIImage *)sfSymbol:(NSString *)symbolName pointSize:(CGFloat)pointSize;
 + (UIImage *)actionImage:(NSString *)symbolName fallback:(NSString *)fallbackName;

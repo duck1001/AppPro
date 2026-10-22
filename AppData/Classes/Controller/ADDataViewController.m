@@ -266,16 +266,34 @@
     return UIInterfaceOrientationMaskPortrait;
 }
 
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    // 表格滚动 与 关闭手势并存；实际接管与否看 shouldReceiveTouch 里的滚动位置判断
+    return YES;
+}
+
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
-    // 面板本体上的任何点击都不该关菜单：
-    // 单元格、表头、右侧箭头、路径行、空白处……原来只排除了 UITableViewCellContentView，
-    // 所以点表头 / 点行的空白区域会冒泡到 self.view 的 tap 手势，把面板关掉。
     UIView *touchView = touch.view;
-    // 只拦「点按」；下滑关闭面板的手势保持原样
+
+    // 点按：面板内一律不关
     if ([gestureRecognizer isKindOfClass:[UITapGestureRecognizer class]] &&
         touchView && [touchView isDescendantOfView:self.contentView]) {
         return NO;
     }
+
+    // 上下滑关闭：只在当前表格已滚到对应尽头时才接管（上滑=已到底，下滑=已到顶），
+    // 否则让给表格正常滚动
+    if ([gestureRecognizer isKindOfClass:[UISwipeGestureRecognizer class]] &&
+        touchView && [touchView isDescendantOfView:self.contentView]) {
+        UITableView *active = self.tableView.hidden ? self.moreTableView : self.tableView;
+        UISwipeGestureRecognizer *swipe = (UISwipeGestureRecognizer *)gestureRecognizer;
+        CGFloat offset = active.contentOffset.y;
+        CGFloat maxOffset = active.contentSize.height - active.bounds.size.height + active.contentInset.bottom;
+        BOOL atBottom = offset >= maxOffset - 1;
+        BOOL atTop    = offset <= 1;
+        if (swipe.direction == UISwipeGestureRecognizerDirectionUp && !atBottom) return NO;
+        if (swipe.direction == UISwipeGestureRecognizerDirectionDown && !atTop) return NO;
+    }
+
     if ([touchView isKindOfClass:NSClassFromString(@"UITableViewCellContentView")]) {
         return NO;
     }
