@@ -105,17 +105,21 @@ extern char **environ;
 
 + (void)openDirectoryAtURL:(NSURL *)url fromController:(UIViewController *)controller {
     NSString *path = [url.path stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    if ([[UIApplication sharedApplication] canOpenURL:[NSURL URLWithString:@"filza://"]]) {
-        NSURL *filzaURL = [NSURL URLWithString:[@"filza://view" stringByAppendingString:path]];
-        [[UIApplication sharedApplication] openURL:filzaURL options:@{} completionHandler:nil];
-    } else if ([[UIApplication sharedApplication] canOpenURL:[NSURL URLWithString:@"ifile://"]]) {
+    // 直接尝试打开，canOpenURL 只在两个都失败后用于提示 —— 省掉一次同步探测的往返
+    NSURL *filzaURL = [NSURL URLWithString:[@"filza://view" stringByAppendingString:path]];
+    [[UIApplication sharedApplication] openURL:filzaURL options:@{UIApplicationOpenURLOptionUniversalLinksOnly: @NO}
+                             completionHandler:^(BOOL success) {
+        if (success) return;
         NSURL *ifileURL = [NSURL URLWithString:[@"ifile://file://" stringByAppendingString:path]];
-        [[UIApplication sharedApplication] openURL:ifileURL options:@{} completionHandler:nil];
-    } else {
-        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"App Pro" message:@"需要安装 Filza 才能打开所选目录" preferredStyle:UIAlertControllerStyleAlert];
-        [alertController addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-        [controller presentViewController:alertController animated:YES completion:nil];
-    }
+        [[UIApplication sharedApplication] openURL:ifileURL options:@{} completionHandler:^(BOOL ok) {
+            if (ok) return;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"App Pro" message:@"需要安装 Filza 才能打开所选目录" preferredStyle:UIAlertControllerStyleAlert];
+                [alertController addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+                [controller presentViewController:alertController animated:YES completion:nil];
+            });
+        }];
+    }];
 }
 
 + (SBSApplicationShortcutItem *)applicationShortcutItem {
