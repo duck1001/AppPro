@@ -569,9 +569,8 @@
             [self showConfirmationAlertWithTitle:@"卸载失败" message:@"系统拒绝，TrollStore 应用请在 TrollStore 内卸载。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
             return;
         }
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [self.dataViewController dismiss];
-        });
+        // 图标一消失就收面板，不再固定等 0.5 秒
+        [self.dataViewController dismiss];
     }];
 }
 

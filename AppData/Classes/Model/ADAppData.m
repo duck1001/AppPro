@@ -190,8 +190,10 @@
         if ([proxyURL isKindOfClass:[NSURL class]]) path = proxyURL.path ?: @"";
     }
 
-    // 系统应用：/System 或 /Applications 下（roothide 的 /var/jb/Applications 也算系统位）
-    for (NSString *prefix in @[@"/System/", @"/Applications/", @"/var/jb/Applications/"]) {
+    // 系统应用：/System 下（随固件），roothide 的 /var/jb/Applications 同理。
+    // 注意：/Applications/ 不再当作"系统位"——越狱商店（Sileo/Zebra）装的 deb 应用
+    // 也装在那里，之前把它们判成系统应用，卸载键被灰掉了。
+    for (NSString *prefix in @[@"/System/", @"/var/jb/Applications/"]) {
         if ([path hasPrefix:prefix]) return ADAppInstallTypeSystem;
     }
 
@@ -222,6 +224,9 @@
 }
 
 - (BOOL)isRemovable {
+    // 只有系统应用不可删；App Store / 巨魔 / 越狱商店 deb 应用都走删除
+    // （deb 应用 bundle 可写，彻底删除时由系统 LSApplicationWorkspace.uninstall
+    //   处理；失败时退回直接删目录，见 uninstallAppKeepingData）
     return self.installType != ADAppInstallTypeSystem;
 }
 

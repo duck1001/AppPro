@@ -483,10 +483,22 @@
 }
 
 - (void)layoutTableViews {
+    // 表格顶部从图标下方开始；底部直接压到容器底边（不再按 superview 高度裁一截），
+    // 这样"更多信息"内容多时，底部行也能通过表格自身滚动露出来
     CGFloat y = self.iconImageView.frame.origin.y + self.iconImageView.frame.size.height + 15;
-    CGRect frame = CGRectMake(0, y, self.tableView.superview.frame.size.width, self.tableView.superview.frame.size.height - y);
+    UIView *container = self.tableView.superview;
+    CGFloat bottom = container.bounds.size.height;
+    if ([container isKindOfClass:[UIVisualEffectView class]]) {
+        bottom = ((UIVisualEffectView *)container).contentView.bounds.size.height;
+    } else if (container.superview) {
+        bottom = MIN(bottom, container.superview.bounds.size.height);
+    }
+    CGRect frame = CGRectMake(0, y, container.bounds.size.width, bottom - y);
     self.tableView.frame = frame;
     self.moreTableView.frame = frame;
+    // 两张表自己负责滚动，别再让外层裁切内容
+    self.tableView.scrollEnabled = YES;
+    self.moreTableView.scrollEnabled = YES;
 }
 
 #pragma mark - Actions
