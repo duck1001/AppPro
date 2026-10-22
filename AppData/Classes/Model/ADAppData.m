@@ -193,19 +193,21 @@
     // 系统应用 = 固件自带的 /System/，以及 RootHide jbroot 里的 Applications
     // （实际路径形如 /var/containers/Bundle/Application/.jbroot-XXXXXXXX/Applications，
     //   随机段重启会变，所以走 ADHelper.jbrootPaths 现扫，不写死）
-    // 注意：/Applications/ 不算系统位——越狱商店（Sileo/Zebra）的 deb 应用也装在那里，
-    // 之前误判成系统应用导致卸载键灰掉。
+    // jbroot 内的 Applications 归为「系统」类：Sileo/Zebra 装的 deb 由包管理器管理，
+    // 插件不提供删除，也不提供降级。
     if ([path hasPrefix:@"/System/"]) return ADAppInstallTypeSystem;
     for (NSString *root in [ADHelper jbrootPaths]) {
         if ([path hasPrefix:[root stringByAppendingPathComponent:@"/Applications/"]] ||
             [path hasPrefix:[root stringByAppendingPathComponent:@"/var/jb/Applications/"]]) {
             return ADAppInstallTypeSystem;
         }
-        // jbroot 根本身（例如 /var/jb 自身指向 jbroot）下的 Applications
-        if ([path hasPrefix:[root stringByAppendingPathComponent:@"/"]]) {
-            NSString *relative = [path substringFromIndex:root.length];
-            if ([relative hasPrefix:@"/Applications/"]) return ADAppInstallTypeSystem;
+        NSString *relative = nil;
+        if ([root isEqualToString:@"/var/jb"] && [path hasPrefix:@"/var/jb/"]) {
+            relative = [path substringFromIndex:@"/var/jb".length];
+        } else if ([path hasPrefix:root]) {
+            relative = [path substringFromIndex:root.length];
         }
+        if (relative && [relative hasPrefix:@"/Applications/"]) return ADAppInstallTypeSystem;
     }
 
     NSFileManager *manager = [NSFileManager defaultManager];
