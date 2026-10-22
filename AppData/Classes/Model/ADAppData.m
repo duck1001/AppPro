@@ -196,6 +196,27 @@
     // jbroot 内的 Applications 归为「系统」类：Sileo/Zebra 装的 deb 由包管理器管理，
     // 插件不提供删除，也不提供降级。
     if ([path hasPrefix:@"/System/"]) return ADAppInstallTypeSystem;
+    // 兜底：不依赖 jbrootPaths 探测，直接认路径特征 —— 任何 ".jbroot-8 位以上HEX" 段
+    // 后面跟 /Applications/ 的，都是 RootHide 的受管应用
+    NSRange jb = [path rangeOfString:@".jbroot-"];
+    if (jb.location != NSNotFound) {
+        // 检查段后是否紧跟 HEX + /Applications/
+        NSUInteger start = NSMaxRange(jb);
+        NSUInteger i = start;
+        while (i < path.length) {
+            unichar c = [path characterAtIndex:i];
+            BOOL hex = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f') || c == '-';
+            if (!hex) break;
+            i++;
+        }
+        if (i - start >= 8) {
+            NSString *rest = [path substringFromIndex:i];
+            if ([rest hasPrefix:@"/Applications/"] || [rest hasPrefix:@"/var/jb/Applications/"]) {
+                NSLog(@"[AppPro] %@ 判定为 jbroot 受管应用（路径特征匹配）", path);
+                return ADAppInstallTypeSystem;
+            }
+        }
+    }
     for (NSString *root in [ADHelper jbrootPaths]) {
         if ([path hasPrefix:[root stringByAppendingPathComponent:@"/Applications/"]] ||
             [path hasPrefix:[root stringByAppendingPathComponent:@"/var/jb/Applications/"]]) {
