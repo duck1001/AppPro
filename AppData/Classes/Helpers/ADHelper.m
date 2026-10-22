@@ -202,6 +202,8 @@ extern char **environ;
                 if (![container isKindOfClass:[NSURL class]]) continue;
 
                 // 只跳过固件自带 + jbroot 里的系统位应用；/Applications 下的 deb 应用照常清理
+                NSURL *bundleURL = [proxy respondsToSelector:@selector(bundleURL)] ? [proxy valueForKey:@"bundleURL"] : nil;
+                NSString *bundlePath = [bundleURL isKindOfClass:[NSURL class]] ? bundleURL.path : @"";
                 BOOL systemApp = [bundlePath hasPrefix:@"/System/"];
                 if (!systemApp) {
                     for (NSString *root in [self jbrootPaths]) {
