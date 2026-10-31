@@ -553,6 +553,7 @@ log stream --predicate 'eventMessage CONTAINS "[AppPro]"'
 | SDK | `theos/sdks` 稀疏检出 `iPhoneOS16.5.sdk`（`--filter=blob:none --sparse`，比整包 zip 快得多） |
 | 构建 | `make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e TARGET=iphone:clang:16.5:15.0 SYSROOT=…` |
 | 产物 | `packages/*.deb` → artifact `AppPro-deb` |
+| 触发 | **仅手动** `workflow_dispatch`（私有仓库 push 会因计费锁产生失败记录） |
 
 取产物：
 

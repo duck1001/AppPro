@@ -1,8 +1,8 @@
 name: build
 
 on:
-  push:
-    branches: [main, master]
+  # 私有仓库的 Actions 目前被账号计费锁着，push 触发的 run 只会留下一个失败记录。
+  # 需要出包时：先临时转 public，再手动 dispatch 这个 workflow。
   workflow_dispatch:
 
 permissions:
