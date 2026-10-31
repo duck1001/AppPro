@@ -20,6 +20,11 @@
 - (instancetype)initWithAppData:(ADAppData *)data;
 
 + (void)presentControllerFromSBIconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu;
+
+/// 菜单激活时系统直接给了 bundleIdentifier，以它为准
++ (void)presentControllerFromSBIconView:(SBIconView *)iconView
+                       bundleIdentifier:(NSString *)bundleIdentifier
+                         fromContextMenu:(BOOL)contextMenu;
 + (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView fromContextMenu:(BOOL)contextMenu;
 
 - (void)switchTableViews;
@@ -32,5 +37,8 @@
 
 /// 该图标当前是否被面板故意隐藏
 + (BOOL)isIconCurrentlyHidden:(UIView *)view;
+
+/// 图标视图 → bundle id（不是图标视图返回 nil）
++ (NSString *)bundleIdentifierForIconView:(UIView *)iconView;
 
 @end

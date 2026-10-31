@@ -49,7 +49,6 @@
         kAppearance:                @(ADAppearanceStyleDark),
         kStoreSource:               @(0),
         kFileManager:               @(ADFileManagerKindFilza),
-        kIPADownloadTemplate:       @"",
     };
 }
 
@@ -126,19 +125,6 @@
         case ADFileManagerKindFila: return @"Fila";
         default: return @"Filza";
     }
-}
-
-#pragma mark - IPA Download
-
-+ (NSString *)ipaDownloadTemplate {
-    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
-    NSString *value = [defaults stringForKey:kIPADownloadTemplate];
-    return [value isKindOfClass:[NSString class]] ? value : @"";
-}
-
-+ (void)setIPADownloadTemplate:(NSString *)templateString {
-    NSString *value = [templateString isKindOfClass:[NSString class]] ? [templateString stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
-    [self setObject:(value ?: @"") forKey:kIPADownloadTemplate];
 }
 
 #pragma mark - Activation

@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.0.40</string>
+	<string>0.0.41</string>
 	<key>CFBundleVersion</key>
-	<string>0.0.40</string>
+	<string>0.0.41</string>
 	<key>NSPrincipalClass</key>
 	<string>ADPreferencesController</string>
 	<key>NSHumanReadableCopyright</key>

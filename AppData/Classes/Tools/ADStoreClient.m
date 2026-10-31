@@ -360,29 +360,9 @@ static long long ADStoreLongLong(id value) {
 
 - (NSURL *)downloadURLForVersion:(ADStoreVersion *)version bundleID:(NSString *)bundleID trackID:(NSString *)trackID {
     if (![version isKindOfClass:[ADStoreVersion class]]) return nil;
+    if (!version.downloadURL.length) return nil;
 
-    NSString *candidate = nil;
-    NSString *downloadTemplate = [ADSettings ipaDownloadTemplate];
-
-    if (downloadTemplate.length) {
-        // 用户显式配置了文件接口，优先按模板拼
-        NSString *bundleToken = bundleID.length
-            ? ([bundleID stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: bundleID)
-            : @"";
-        NSString *versionToken = version.version.length
-            ? ([version.version stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: version.version)
-            : @"";
-        candidate = downloadTemplate;
-        candidate = [candidate stringByReplacingOccurrencesOfString:@"{trackId}" withString:(trackID.length ? trackID : @"0")];
-        candidate = [candidate stringByReplacingOccurrencesOfString:@"{externalId}" withString:(version.externalID.length ? version.externalID : @"0")];
-        candidate = [candidate stringByReplacingOccurrencesOfString:@"{bundleId}" withString:bundleToken];
-        candidate = [candidate stringByReplacingOccurrencesOfString:@"{version}" withString:versionToken];
-    } else if (version.downloadURL.length) {
-        candidate = version.downloadURL;
-    }
-
-    if (!candidate.length) return nil;
-    NSURL *url = [NSURL URLWithString:candidate];
+    NSURL *url = [NSURL URLWithString:version.downloadURL];
     if (!url || !url.scheme.length || !url.host.length) return nil;
     NSString *scheme = url.scheme.lowercaseString;
     if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) return nil;

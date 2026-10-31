@@ -42,6 +42,16 @@
 /// 正在关闭，防止重复 dismiss
 @property (nonatomic, assign) BOOL isDismissing;
 
++ (void)presentControllerFromSBIconView:(SBIconView *)iconView
+                       bundleIdentifier:(NSString *)expectedBundleID
+                         fromContextMenu:(BOOL)contextMenu;
++ (SBIconImageView *)iconImageViewForIconView:(SBIconView *)iconView;
++ (void)presentPanelForIconView:(SBIconView *)iconView
+                      imageView:(SBIconImageView *)iconImageView
+                       bundleID:(NSString *)bundleID
+                    contextMenu:(BOOL)contextMenu
+                          retry:(NSInteger)retry;
+
 @end
 
 @implementation ADDataViewController
@@ -70,36 +80,7 @@
 #pragma mark - Used from Force Touch Menu
 
 + (void)presentControllerFromSBIconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu {
-    if (!iconView) {
-        [self showAlertWithTitle:@"App Pro" message:[NSString stringWithFormat:@"无法获取应用数据。\n\n错误：图标视图为空。"]];
-        return;
-    }
-    
-    // Find Icon Image View
-    SBIconImageView *_iconImageView = nil;
-    if ([iconView respondsToSelector:@selector(_iconImageView)]) {
-        _iconImageView = [iconView _iconImageView];
-    } else {
-        // class_getInstanceVariable 找不到会返回 NULL，object_getIvar 不保证能吃 NULL
-        Ivar iconIvar = class_getInstanceVariable(object_getClass(iconView), [@"_iconImageView" UTF8String]);
-        if (iconIvar) {
-            _iconImageView = object_getIvar(iconView, iconIvar);
-        }
-    }
-    if (!_iconImageView) {
-        for (UIView *subview in iconView.subviews) {
-            if ([subview isKindOfClass:NSClassFromString(@"SBIconImageView")]) {
-                _iconImageView = (SBIconImageView *)subview;
-                break;
-            }
-        }
-    }
-    
-    if (!_iconImageView) {
-        [self showAlertWithTitle:@"App Pro" message:[NSString stringWithFormat:@"无法获取应用数据。\n\n错误：找不到图标图像视图。"]];
-        return;
-    }
-    [self presentControllerFromSBIconImageView:_iconImageView iconView:iconView fromContextMenu:contextMenu];
+    [self presentControllerFromSBIconView:iconView bundleIdentifier:nil fromContextMenu:contextMenu];
 }
 
 #pragma mark - Used from Swipe Up
@@ -117,12 +98,11 @@
         view = view.superview;
     }
     if (!iconView) {
-        NSLog(@"[AppPro] 图标链: %@", iconImageView.superview);
         [self showAlertWithTitle:@"App Pro"
                          message:@"无法获取应用数据。\n\n错误：找不到图标视图。"];
         return;
     }
-    [self presentControllerFromSBIconImageView:iconImageView iconView:iconView fromContextMenu:contextMenu];
+    [self presentControllerFromSBIconView:iconView fromContextMenu:contextMenu];
 }
 
 #pragma mark - 图标解析
@@ -171,76 +151,120 @@
 
 #pragma mark - Internal
 
-+ (void)presentControllerFromSBIconImageView:(SBIconImageView *)iconImageView iconView:(SBIconView *)iconView fromContextMenu:(BOOL)contextMenu {
-    NSLog(@"iconImageView: %@",iconImageView);
-    
-    UIViewController *rootController = nil;
-    if ([iconImageView respondsToSelector:NSSelectorFromString(@"_viewControllerForAncestor")]) {
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
-        rootController = [iconImageView performSelector:NSSelectorFromString(@"_viewControllerForAncestor")];
-#pragma clang diagnostic pop
-    }
-    if (!rootController) rootController = [ADHelper topViewController];
-    NSLog(@"rootController: %@",rootController);
-    
-    // 同一次激活可能被手势和快捷方式同时触发，重复 present 会让面板闪一下再回来；
-    // 但如果激活的是另一个 App 的菜单，就得先收起旧面板，否则新 App 的图标会露在面板上
-    if ([rootController.presentedViewController isKindOfClass:[ADDataViewController class]]) {
-        ADDataViewController *existing = (ADDataViewController *)rootController.presentedViewController;
-        NSString *incomingBundleID = [self bundleIdentifierForIconView:iconView];
-        if (incomingBundleID.length && [existing.appData.bundleIdentifier isEqualToString:incomingBundleID]) {
-            NSLog(@"[AppPro] 面板已存在，忽略重复弹出");
-            return;
-        }
-        NSLog(@"[AppPro] 切换到 %@ 的面板，先收起旧面板", incomingBundleID);
-        [existing dismissAppDataControllerAnimated:NO completion:nil];
+/// 统一入口：bundleIdentifier 优先（菜单激活时由系统给出，最准），否则从图标视图解析
++ (void)presentControllerFromSBIconView:(SBIconView *)iconView
+                       bundleIdentifier:(NSString *)expectedBundleID
+                         fromContextMenu:(BOOL)contextMenu {
+    if (!iconView) {
+        [self showAlertWithTitle:@"App Pro" message:@"无法获取应用数据。\n\n错误：图标视图为空。"];
+        return;
     }
 
-    NSString *bundleID = [self bundleIdentifierForIconView:iconView];
-    UIImage *iconImage = [self iconImageForImageView:iconImageView fallbackView:iconView];
-    if (bundleID.length) {
-        ADAppData *appData = [ADAppData appDataForBundleIdentifier:bundleID iconImage:iconImage];
-        if (appData) {
-            appData.iconView = iconView;
-            
-            [[UISelectionFeedbackGenerator new] selectionChanged];
-            
-            ADDataViewController *dataViewController = [[ADDataViewController alloc] initWithAppData:appData];
-            // 离屏先把 viewDidLoad 和首轮布局跑完，动画里就不会再重排/重建模糊
-            [dataViewController.view setNeedsLayout];
-            [dataViewController.view layoutIfNeeded];
-            if (IS_IPAD) {
-                dataViewController.contentView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
-                dataViewController.presentationManager.configuration.fadeAnimationAlpha = 0;
-                dataViewController.presentationManager.configuration.fadeAnimation = YES;
-                dataViewController.presentationManager.configuration.customFrameHandler = ^CGRect(UIView *containerView) {
-                    CGSize size = CGSizeMake(containerView.frame.size.width * 0.5, containerView.frame.size.height * 0.5);
-                    return CGRectMake(containerView.frame.size.width/2 - size.width/2,
-                                      containerView.frame.size.height/2 - size.height/2,
-                                      size.width, size.height);
-                };
-                if (contextMenu) {
-                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                        [self hideSourceIcon:iconView];
-                        [rootController presentViewController:dataViewController animated:YES completion:nil];
-                    });
-                } else {
-                    [self hideSourceIcon:iconView];
-                    [rootController presentViewController:dataViewController animated:YES completion:nil];
-                }
-            } else {
-                dataViewController.dockDismissed = [self.class dismissFloatingDockIfNeededWithCompletion:nil];
-                // 面板透明，先把来源图标淡出：App 正在启动时图标会浮在面板上
-                [self hideSourceIcon:iconView];
-                [rootController presentViewController:dataViewController animated:YES completion:nil];
+    NSString *bundleID = expectedBundleID.length ? expectedBundleID : [self bundleIdentifierForIconView:iconView];
+    if (!bundleID.length) {
+        [self showAlertWithTitle:@"App Pro" message:@"无法获取应用数据。\n\n错误：找不到应用的标识符。"];
+        return;
+    }
+
+    SBIconImageView *imageView = [self iconImageViewForIconView:iconView];
+    UIViewController *host = [ADHelper topViewController];
+    UIViewController *presented = host.presentedViewController;
+
+    if ([presented isKindOfClass:[ADDataViewController class]]) {
+        ADDataViewController *existing = (ADDataViewController *)presented;
+        if (existing.appData.bundleIdentifier.length
+            && [existing.appData.bundleIdentifier isEqualToString:bundleID]) {
+            return;
+        }
+        // 旧面板收干净再弹新的：直接叠着 present 会被 UIKit 丢掉，留下上一个 App 的面板
+        [existing dismissAppDataControllerAnimated:NO completion:^{
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self presentPanelForIconView:iconView
+                                    imageView:imageView
+                                     bundleID:bundleID
+                                  contextMenu:contextMenu
+                                        retry:0];
+            });
+        }];
+        return;
+    }
+
+    [self presentPanelForIconView:iconView imageView:imageView bundleID:bundleID contextMenu:contextMenu retry:0];
+}
+
++ (SBIconImageView *)iconImageViewForIconView:(SBIconView *)iconView {
+    SBIconImageView *imageView = nil;
+    if ([iconView respondsToSelector:@selector(_iconImageView)]) {
+        imageView = [iconView _iconImageView];
+    } else {
+        // class_getInstanceVariable 找不到会返回 NULL，object_getIvar 不保证能吃 NULL
+        Ivar iconIvar = class_getInstanceVariable(object_getClass(iconView), [@"_iconImageView" UTF8String]);
+        if (iconIvar) imageView = object_getIvar(iconView, iconIvar);
+    }
+    if (!imageView) {
+        for (UIView *subview in iconView.subviews) {
+            if ([subview isKindOfClass:NSClassFromString(@"SBIconImageView")]) {
+                imageView = (SBIconImageView *)subview;
+                break;
             }
         }
+    }
+    return imageView;
+}
+
++ (void)presentPanelForIconView:(SBIconView *)iconView
+                      imageView:(SBIconImageView *)iconImageView
+                       bundleID:(NSString *)bundleID
+                    contextMenu:(BOOL)contextMenu
+                          retry:(NSInteger)retry {
+    UIViewController *rootController = [ADHelper topViewController];
+    if (!rootController) return;
+
+    // 还有别的弹层（设置弹窗、正在收起的旧面板）：等一拍再来，最多 3 次
+    if (rootController.presentedViewController) {
+        if ([rootController.presentedViewController isKindOfClass:[ADDataViewController class]] || retry >= 3) return;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [self presentPanelForIconView:iconView imageView:iconImageView bundleID:bundleID contextMenu:contextMenu retry:retry + 1];
+        });
+        return;
+    }
+
+    UIImage *iconImage = [self iconImageForImageView:iconImageView fallbackView:iconView];
+    ADAppData *appData = [ADAppData appDataForBundleIdentifier:bundleID iconImage:iconImage];
+    if (!appData) return;
+    appData.iconView = iconView;
+
+    [[UISelectionFeedbackGenerator new] selectionChanged];
+
+    ADDataViewController *dataViewController = [[ADDataViewController alloc] initWithAppData:appData];
+    // 离屏先把 viewDidLoad 和首轮布局跑完，动画里就不会再重排/重建模糊
+    [dataViewController.view setNeedsLayout];
+    [dataViewController.view layoutIfNeeded];
+
+    if (IS_IPAD) {
+        dataViewController.contentView.layer.maskedCorners = kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner | kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner;
+        dataViewController.presentationManager.configuration.fadeAnimationAlpha = 0;
+        dataViewController.presentationManager.configuration.fadeAnimation = YES;
+        dataViewController.presentationManager.configuration.customFrameHandler = ^CGRect(UIView *containerView) {
+            CGSize size = CGSizeMake(containerView.frame.size.width * 0.5, containerView.frame.size.height * 0.5);
+            return CGRectMake(containerView.frame.size.width/2 - size.width/2,
+                              containerView.frame.size.height/2 - size.height/2,
+                              size.width, size.height);
+        };
+        if (contextMenu) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                [self hideSourceIcon:iconView];
+                [rootController presentViewController:dataViewController animated:YES completion:nil];
+            });
+        } else {
+            [self hideSourceIcon:iconView];
+            [rootController presentViewController:dataViewController animated:YES completion:nil];
+        }
     } else {
-        [self showAlertFromViewController:rootController
-                                    title:@"App Pro"
-                                  message:[NSString stringWithFormat:@"无法获取应用数据。\n\n%@ 不是有效的图标类型。",[iconView class]]
-                              cancelTitle:@"好"];
+        dataViewController.dockDismissed = [self.class dismissFloatingDockIfNeededWithCompletion:nil];
+        // 面板透明，先把来源图标淡出：App 正在启动时图标会浮在面板上
+        [self hideSourceIcon:iconView];
+        [rootController presentViewController:dataViewController animated:YES completion:nil];
     }
 }
 

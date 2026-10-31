@@ -20,10 +20,6 @@
 
 /// 打开目录用的文件管理器：0 = Filza（默认），1 = Fila
 #define kFileManager                                        @"ADFileManager"
-/// 降级文件下发接口模板，例如 https://host/ipa/{trackId}/{externalId}.ipa
-/// 支持占位符 {trackId} {externalId} {bundleId} {version}
-#define kIPADownloadTemplate                                @"ADIPADownloadTemplate"
-
 // Notification
 #define kAppDataSwipeUpPreferencesChangedNotification       @"com.milkway.apppro.swipeup-preferences-changed"
 #define kAppDataAppearancePreferencesChangedNotification    @"com.milkway.apppro.appearance-preferences-changed"
@@ -60,10 +56,6 @@ typedef NS_ENUM(NSInteger, ADFileManagerKind) {
 + (NSArray<NSString *> *)fileManagerTitles;
 + (NSArray<NSString *> *)fileManagerValues;
 + (NSString *)titleForFileManager:(ADFileManagerKind)kind;
-
-#pragma mark - 降级文件接口
-+ (NSString *)ipaDownloadTemplate;
-+ (void)setIPADownloadTemplate:(NSString *)templateString;
 
 #pragma mark - Activation
 + (BOOL)swipeUpEnabled;

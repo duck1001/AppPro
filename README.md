@@ -1,6 +1,6 @@
 # App Pro · 开发说明书
 
-> 包名 `com.milkway.apppro` · 版本 **0.0.40** · 仅支持 iOS 15–16 RootHide 越狱
+> 包名 `com.milkway.apppro` · 版本 **0.0.41** · 仅支持 iOS 15–16 RootHide 越狱
 > 注入 SpringBoard：上滑图标 / 长按图标呼出应用管理面板。
 
 ---
@@ -72,12 +72,12 @@ make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e \
      TARGET=iphone:clang:16.5:15.0
 ```
 
-产物：`packages/com.milkway.apppro_0.0.40_iphoneos-arm64e.deb`
+产物：`packages/com.milkway.apppro_0.0.41_iphoneos-arm64e.deb`
 
 打包源码：
 
 ```bash
-tar -czf AppPro-0.0.40-1-src.tar.gz -C work \
+tar -czf AppPro-0.0.41-1-src.tar.gz -C work \
   --exclude='.theos' --exclude='packages' --exclude='.DS_Store' \
   --exclude='*.o' --exclude='*.d' --exclude='*.deb' AppData
 ```
@@ -122,18 +122,18 @@ tar -czf AppPro-0.0.40-1-src.tar.gz -C work \
 - 定位权限单独用 `CLLocationManager` 重置。
 - 返回值统计失败项，界面显示 `已重置` / `部分失败` / `失败`。
 
-### 4.5 降级（只走接口下发文件）
+### 4.5 降级
 
-**不扫描本地 IPA，也不走 App Store 下单。** 流程：
+面板只做三件事：显示 `应用:` / `版本：` / `标识:`，下面直接列历史版本，底部一个「取消」。
 
-1. 点「降级」→ 打开历史版本面板（只显示：标识符、当前版本、历史版本列表）。
-2. 选版本 → 解析安装包地址：
-   - 设置里配置了「文件接口」模板 → 按模板拼（占位符 `{trackId}` `{externalId}` `{bundleId}` `{version}`）；
-   - 否则用版本接口行里返回的 `download_url` / `url` / `ipa` 等字段。
-3. 没有地址 → 弹窗提示去设置里配置，不发请求。
-4. 有地址 → `ADIPAInstaller` 下载（带进度）→ `ADZipArchive` 解包（CRC 校验）→
-   `LSApplicationWorkspace -installApplication:withOptions:` 原地覆盖安装（同 bundle id，保留数据容器）。
-5. 全程单任务：正在下载/安装时整张版本表不接受新点击，`ADIPAInstaller` 内部再拦一层。
+点某个版本后按顺序选路径：
+
+1. **接口带了安装包**：版本数据里有 `download_url`（或 `url` / `ipa` / `file` / `ipa_url`）时，
+   `ADIPAInstaller` 下载 → CRC 校验解包 → `LSApplicationWorkspace` 原地覆盖安装（保留数据容器）。
+2. **接口只有版本号**：走 `ADStoreInstaller` 的 `SKUIItemStateCenter` 下单，
+   带 `appExtVrsId`，由 App Store 自己下载、验签、覆盖安装——和 0.0.39 的行为一致。
+
+两条路径都是"直接给 App 覆盖安装"，不扫描本地 IPA。
 
 版本列表接口（三选一，失败自动换下一个）：
 
@@ -142,8 +142,6 @@ tar -czf AppPro-0.0.40-1-src.tar.gz -C work \
 | bilin | `GET https://apis.bilin.eu.org/history/{trackId}` |
 | iosdump | `GET https://iosdump.apdoilaan.work/history/{trackId}` |
 | agzy | `POST https://app.agzy.cn/searchVersion`，body `appid={trackId}` |
-
-三个源只负责"列版本"，安装包必须由文件接口或 `download_url` 提供。
 
 ### 4.6 RootHide 黑名单
 
@@ -171,33 +169,36 @@ tar -czf AppPro-0.0.40-1-src.tar.gz -C work \
 | `ShortcutClearCaches` | BOOL | YES | 快捷菜单：清理缓存 |
 | `ShortcutRootHide` | BOOL | YES | 快捷菜单：RootHide 黑名单 |
 | `ADStoreSource` | INTEGER | 0 | 0 bilin / 1 iosdump / 2 agzy |
-| `ADFileManager` | INTEGER | 0 | 0 Filza / 1 Fila |
-| `ADIPADownloadTemplate` | STRING | "" | 安装包文件接口模板 |
+| `ADFileManager` | INTEGER | 0 | 0 Filza / 1 Fila（容器目录用哪个文件管理器打开） |
 
 跨进程通知：`notify_post("com.milkway.apppro.preferences-changed")`，
 SpringBoard 侧收到后同步偏好并转发本地通知。
 
 ---
 
-## 6. 本轮修复记录（0.0.39 → 0.0.40）
+## 6. 修复记录
 
-- 修 `ADAppData.m` 的 ARC 桥接错误（`(CFURLRef)` → `__bridge`），源码可正常编译。
-- 降级改为接口下发文件：删除本地 IPA 扫描与 App Store 下单；版本面板重写为
-  「标识符 / 当前版本 / 历史版本」三段式。
-- 降级按钮、操作条按钮、快捷菜单动作全部加防重复点击（动作锁 / 0.35s 节流 / 安装单任务）。
-- 清除数据只保留「确认 / 取消」弹窗；系统应用追加不可恢复提示；清数据后一并重置权限。
-- 卸载只保留彻底删除。
+### 0.0.41
+
+- **面板串台**：上个面板还没收完就弹下一个时，`presentViewController` 会被 UIKit 丢掉，
+  屏幕上留下的是上一个 App 的面板。现在先 `dismiss` 旧面板，在 dismissal 的 completion 里再弹新的；
+  期间出现别的弹层会重试（最多 3 次）。
+- **上滑取错图标**：图标视图会被 SpringBoard 复用，手势回调里不再信 `gesture.view`，
+  改为按手指位置 `hitTest` 重新找 `SBIconView`。
+- **降级恢复覆盖安装**：接口没带 `download_url` 时走 `ADStoreInstaller`（`SKUIItemStateCenter` +
+  `appExtVrsId`），由 App Store 自己下载安装，和 0.0.39 一致；带文件时仍走下载安装。
+- **降级面板改版**：三段式（应用 / 版本 / 标识）+ 版本列表 + 底部「取消」，去掉日期、体积、外部 ID 之外的杂项。
+- **设置精简**：删掉「安装包文件接口」，只留三个版本源；使用说明补上「文件管理器」选项的作用。
+- **版本号 0.0.41**。
+
+### 0.0.40
+
+- 修 `ADAppData.m` 的 ARC 桥接错误（`(CFURLRef)` → `__bridge`）。
+- 降级改为接口下发文件（移除本地 IPA 扫描）；操作条 / 快捷菜单 / 安装加防重复点击。
+- 清除数据只弹确认/取消，系统应用追加不可恢复提示；卸载只保留彻底删除。
 - 新增文件管理器选择（Filza / Fila，默认 Filza）。
-- RootHide 配置路径改为 dladdr 反推 + 多路径兼容，修掉"SpringBoard 里枚举不到目录导致功能失效"。
-- 更多信息页数据改为同步读取，修掉异步写属性不刷新的问题；`(null)` 显示修掉。
-- 角标 setter 补 respondsToSelector 判空；输入框改数字键盘。
-- 长按预览、上下文菜单预览补 nil 保护与尺寸修复。
-- 清缓存 / 批量清缓存统一删隐藏文件，统计口径与删除口径一致。
-- RootHide 加载圈不再覆盖按钮置灰状态。
-- 解包增加 CRC32 校验；安装后清理临时目录。
-- 设置页版本号对齐 0.0.40；适配 iOS 15/16 的 udevs/私有 API 调用保持原样。
-
----
+- RootHide 配置路径改为 `dladdr` 反推 + 多路径兼容。
+- 更多信息页数据改同步读取；`(null)`、角标、预览、清缓存口径等一批小 bug 修复。
 
 ## 7. 排障
 

@@ -1,6 +1,6 @@
 Package: com.milkway.apppro
 Name: App Pro
-Version: 0.0.40
+Version: 0.0.41
 Description: 在主屏幕直接查看与管理 App 数据（仅支持 iOS 15–16 越狱，RootHide 环境专用）
 Section: Tweaks
 Depends: mobilesubstrate, preferenceloader

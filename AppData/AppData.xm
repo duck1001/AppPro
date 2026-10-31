@@ -34,7 +34,27 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
 - (void)appDataDidSwipeUp:(UIGestureRecognizer *)gesture {
     if (gesture.state != UIGestureRecognizerStateEnded) return;
     if (![ADSettings swipeUpEnabled]) return;
-    [ADDataViewController presentControllerFromSBIconImageView:self fromContextMenu:NO];
+
+    // 图标视图会被 SpringBoard 复用：按手指当前位置重新找 SBIconView，
+    // 不能直接信 self（App 启动/退出后这个视图可能已经挂到别的图标上了）
+    UIWindow *window = self.window;
+    SBIconView *target = nil;
+    if (window) {
+        CGPoint point = [gesture locationInView:window];
+        UIView *hit = [window hitTest:point withEvent:nil];
+        for (UIView *view = hit; view; view = view.superview) {
+            if ([ADDataViewController bundleIdentifierForIconView:view].length) {
+                target = (SBIconView *)view;
+                break;
+            }
+        }
+    }
+
+    if (target) {
+        [ADDataViewController presentControllerFromSBIconView:target fromContextMenu:NO];
+    } else {
+        [ADDataViewController presentControllerFromSBIconImageView:self fromContextMenu:NO];
+    }
 }
 
 // 兜底：SpringBoard 重建/复用图标视图后，如果没面板开着，透明度必须是 1
@@ -107,7 +127,8 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
 + (void)activateShortcut:(SBSApplicationShortcutItem *)item withBundleIdentifier:(NSString *)bundleID forIconView:(SBIconView *)iconView {
     NSLog(@"[AppData]: iconView: %@",iconView);
     if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
-        [ADDataViewController presentControllerFromSBIconView:iconView fromContextMenu:YES];
+        // 系统已经把 bundleIdentifier 给过来了，按它开面板，别再从图标视图猜
+        [ADDataViewController presentControllerFromSBIconView:iconView bundleIdentifier:bundleID fromContextMenu:YES];
     } else if ([item.type isEqualToString:kSBApplicationShortcutBlacklistAddType]
                || [item.type isEqualToString:kSBApplicationShortcutBlacklistRemoveType]) {
         // 连点会两次写同一个键，加一个 1 秒节流

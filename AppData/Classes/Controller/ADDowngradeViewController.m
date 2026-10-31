@@ -3,12 +3,13 @@
 //  App Pro
 //
 //  历史版本 / 降级面板
-//  只做三件事：显示标识符、显示当前版本、列出历史版本。
-//  点版本 → 接口下发 .ipa → 下载 → 覆盖安装，不再扫描本地 IPA、不走 App Store 下单。
+//  布局按用户给的样式：三行应用信息 + 版本列表 + 底部取消。
+//  点版本：接口带了 download_url 就下载安装，没带就走 App Store 自己的覆盖安装（appExtVrsId）。
 //
 
 #import "ADDowngradeViewController.h"
 #import "ADStoreClient.h"
+#import "ADStoreInstaller.h"
 #import "ADIPAInstaller.h"
 #import "ADHelper.h"
 
@@ -17,28 +18,26 @@
 @property (nonatomic, strong) NSArray<ADStoreVersion *> *versions;
 @property (nonatomic, copy) NSString *errorMessage;
 @property (nonatomic, assign) BOOL loading;
-@property (nonatomic, assign) BOOL installing;
-@property (nonatomic, strong) NSIndexPath *installingIndexPath;
-@property (nonatomic, assign) double installProgress;
-@property (nonatomic, assign) NSInteger copiedRow;
+@property (nonatomic, assign) BOOL busy;
+@property (nonatomic, strong) NSIndexPath *busyIndexPath;
+@property (nonatomic, assign) double progress;
+@property (nonatomic, strong) UIButton *cancelButton;
 
 - (void)reloadVersions;
 - (void)dismissSelf;
 - (void)dismissEntireStack;
-- (void)copyInfoAtRow:(NSInteger)row;
-- (void)startInstallForVersion:(ADStoreVersion *)version atIndexPath:(NSIndexPath *)indexPath url:(NSURL *)url;
-- (void)refreshInstallingRow;
-- (UIView *)installingAccessoryView;
+- (void)startVersionAtIndexPath:(NSIndexPath *)indexPath;
+- (void)downloadVersion:(ADStoreVersion *)version atIndexPath:(NSIndexPath *)indexPath url:(NSURL *)url;
+- (void)purchaseVersion:(ADStoreVersion *)version;
+- (void)refreshBusyRow;
 - (void)presentAlertWithTitle:(NSString *)title message:(NSString *)message;
 @end
 
 @implementation ADDowngradeViewController
 
 - (instancetype)initWithAppData:(ADAppData *)appData {
-    if (self = [super initWithStyle:UITableViewStyleInsetGrouped]) {
+    if (self = [super initWithStyle:UITableViewStylePlain]) {
         self.appData = appData;
-        self.title = @"历史版本";
-        self.copiedRow = -1;
     }
     return self;
 }
@@ -47,26 +46,38 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.tableView.rowHeight = 54;
 
-    UIBarButtonItem *closeItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
-                                                                               target:self
-                                                                               action:@selector(dismissSelf)];
-    self.navigationItem.leftBarButtonItem = closeItem;
+    self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
+    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.rowHeight = 44;
+    self.tableView.contentInset = UIEdgeInsetsMake(10, 0, 74, 0);
+    self.tableView.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 74, 0);
 
-    UIRefreshControl *refresh = [[UIRefreshControl alloc] init];
-    [refresh addTarget:self action:@selector(reloadVersions) forControlEvents:UIControlEventValueChanged];
-    self.refreshControl = refresh;
+    self.cancelButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [self.cancelButton setTitle:@"取消" forState:UIControlStateNormal];
+    self.cancelButton.titleLabel.font = [UIFont systemFontOfSize:15.5 weight:UIFontWeightMedium];
+    [self.cancelButton addTarget:self action:@selector(dismissSelf) forControlEvents:UIControlEventTouchUpInside];
+    self.cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.cancelButton];
+    [NSLayoutConstraint activateConstraints:@[
+        [self.cancelButton.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.cancelButton.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:-8],
+        [self.cancelButton.heightAnchor constraintEqualToConstant:38],
+        [self.cancelButton.widthAnchor constraintGreaterThanOrEqualToConstant:140],
+    ]];
 
     [self reloadVersions];
 }
 
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    self.navigationController.navigationBarHidden = YES;
+}
+
 - (void)dismissSelf {
-    if (self.installing) return;
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
-/// 降级页 + 主面板一起收：装完回主屏，不停在任何菜单上
 - (void)dismissEntireStack {
     UIViewController *presenter = self.presentingViewController;
     while (presenter.presentingViewController) {
@@ -96,7 +107,6 @@
         self.loading = NO;
         self.versions = versions;
         self.errorMessage = versions.count ? nil : (errorMessage.length ? errorMessage : @"没有拿到历史版本");
-        [self.refreshControl endRefreshing];
         [self.tableView reloadData];
     }];
 }
@@ -108,177 +118,104 @@
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    if (section == 0) return 2;
+    if (section == 0) return 3;
     if (self.loading) return 1;
     if (self.errorMessage.length) return 1;
     return self.versions.count;
 }
 
-- (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"应用" : @"历史版本";
-}
-
-- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
-    if (section == 1) return @"点按版本会从接口下载安装包并覆盖安装，应用数据保留。";
-    return nil;
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    return indexPath.section == 0 ? 26 : 44;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"Cell"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"Cell"];
+        cell.backgroundColor = [UIColor clearColor];
+        cell.textLabel.numberOfLines = 1;
+    }
+    cell.accessoryType = UITableViewCellAccessoryNone;
+    cell.accessoryView = nil;
+    cell.selectionStyle = UITableViewCellSelectionStyleNone;
+
     if (indexPath.section == 0) {
-        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"InfoCell"];
-        if (!cell) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"InfoCell"];
-            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-            cell.detailTextLabel.font = [UIFont systemFontOfSize:12.5];
-            cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
-        }
-        cell.accessoryType = UITableViewCellAccessoryNone;
-        cell.accessoryView = nil;
-        cell.textLabel.font = [UIFont systemFontOfSize:15];
+        cell.textLabel.font = [UIFont systemFontOfSize:12.5];
+        cell.textLabel.textColor = [UIColor secondaryLabelColor];
+        cell.indentationLevel = 0;
         if (indexPath.row == 0) {
-            cell.textLabel.text = @"标识符";
-            cell.detailTextLabel.text = self.appData.bundleIdentifier ?: @"—";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            cell.textLabel.text = [NSString stringWithFormat:@"应用:%@", self.appData.name ?: @"—"];
+        } else if (indexPath.row == 1) {
+            cell.textLabel.text = [NSString stringWithFormat:@"版本：%@", self.appData.version ?: @"—"];
         } else {
-            cell.textLabel.text = @"当前版本";
-            cell.detailTextLabel.text = self.appData.version ?: @"—";
-            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-        }
-        if (self.copiedRow == indexPath.row) {
-            cell.detailTextLabel.text = @"已复制";
+            cell.textLabel.text = [NSString stringWithFormat:@"标识:%@", self.appData.bundleIdentifier ?: @"—"];
         }
         return cell;
     }
 
-    // 历史版本
+    // 版本列表 / 状态
     if (self.loading) {
-        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"StatusCell"];
-        if (!cell) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"StatusCell"];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-            spinner.tag = 9;
-            cell.accessoryView = spinner;
-        }
         cell.textLabel.text = @"正在获取版本列表…";
+        cell.textLabel.font = [UIFont systemFontOfSize:14];
         cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        [(UIActivityIndicatorView *)cell.accessoryView startAnimating];
         return cell;
     }
 
     if (self.errorMessage.length) {
-        UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"ErrorCell"];
-        if (!cell) {
-            cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"ErrorCell"];
-            cell.selectionStyle = UITableViewCellSelectionStyleNone;
-            cell.textLabel.numberOfLines = 0;
-            cell.textLabel.font = [UIFont systemFontOfSize:13];
-            cell.detailTextLabel.numberOfLines = 0;
-            cell.detailTextLabel.font = [UIFont systemFontOfSize:11];
-        }
         cell.textLabel.text = self.errorMessage;
+        cell.textLabel.font = [UIFont systemFontOfSize:13];
         cell.textLabel.textColor = [UIColor secondaryLabelColor];
-        cell.detailTextLabel.text = @"下拉可重试；文件接口在 设置 › App Pro › 降级接口 里配置。";
-        cell.detailTextLabel.textColor = [UIColor tertiaryLabelColor];
         return cell;
     }
 
-    UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"VersionCell"];
-    if (!cell) {
-        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"VersionCell"];
-        cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.detailTextLabel.font = [UIFont systemFontOfSize:11.5];
-        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
-        cell.detailTextLabel.numberOfLines = 1;
-    }
-
     ADStoreVersion *version = self.versions[indexPath.row];
-    BOOL isCurrent = [version.version isEqualToString:self.appData.version];
-    cell.textLabel.text = isCurrent
-        ? [NSString stringWithFormat:@"版本 %@（当前）", version.version]
-        : [NSString stringWithFormat:@"版本 %@", version.version];
-    cell.textLabel.textColor = isCurrent ? [UIColor systemGreenColor] : [UIColor labelColor];
-
-    NSMutableArray<NSString *> *meta = [NSMutableArray array];
-    if (version.externalID.length) [meta addObject:version.externalID];
-    if (version.size > 0) [meta addObject:[ADHelper formattedBytes:(unsigned long long)version.size]];
-    if (version.date.length) [meta addObject:version.date];
-    cell.detailTextLabel.text = meta.count ? [meta componentsJoinedByString:@" · "] : @"点按下载安装";
-
-    BOOL isInstallingRow = self.installing && self.installingIndexPath.row == indexPath.row;
+    cell.textLabel.font = [UIFont systemFontOfSize:15];
+    cell.textLabel.textColor = [UIColor labelColor];
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
-    if (isInstallingRow) {
-        cell.accessoryView = [self installingAccessoryView];
+
+    NSString *external = version.externalID.length ? [NSString stringWithFormat:@"(%@)", version.externalID] : @"";
+    cell.textLabel.text = [NSString stringWithFormat:@"版本 %@%@", version.version, external];
+
+    BOOL isBusyRow = self.busy && self.busyIndexPath.row == indexPath.row;
+    if (isBusyRow) {
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
-        NSString *progressText = self.installProgress < 0
-            ? @"下载中…"
-            : [NSString stringWithFormat:@"下载中 %d%%", (int)round(MAX(0.0, MIN(1.0, self.installProgress)) * 100)];
-        cell.detailTextLabel.text = progressText;
-    } else {
-        cell.accessoryView = nil;
-        cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        cell.textLabel.textColor = [UIColor secondaryLabelColor];
+        if (self.progress >= 0) {
+            cell.textLabel.text = [NSString stringWithFormat:@"%@  下载中 %d%%", cell.textLabel.text, (int)round(MIN(1.0, self.progress) * 100)];
+        }
     }
     return cell;
 }
 
-- (UIView *)installingAccessoryView {
-    UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
-    [spinner startAnimating];
-    return spinner;
-}
-
-#pragma mark - 交互
+#pragma mark - 点击版本
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
-
-    if (indexPath.section == 0) {
-        [self copyInfoAtRow:indexPath.row];
-        return;
-    }
-
-    // 防重复点击：正在装的时候整张表都不接受新任务
-    if (self.installing) return;
-    if (self.loading || self.errorMessage.length) return;
+    if (indexPath.section == 0) return;
+    if (self.busy || self.loading || self.errorMessage.length) return;
     if (indexPath.row >= (NSInteger)self.versions.count) return;
+    [self startVersionAtIndexPath:indexPath];
+}
 
+- (void)startVersionAtIndexPath:(NSIndexPath *)indexPath {
     ADStoreVersion *version = self.versions[indexPath.row];
     NSString *trackID = [self.appData storeItemID] ?: @"0";
     NSURL *url = [[ADStoreClient sharedInstance] downloadURLForVersion:version
                                                               bundleID:self.appData.bundleIdentifier
                                                                trackID:trackID];
-    if (!url) {
-        [self presentAlertWithTitle:@"没有下发安装包"
-                            message:@"这个版本没有安装包地址。请到 设置 › App Pro › 降级接口 配置「文件接口」，或在接口返回的版本数据里带上 download_url 字段。"];
+    if (url) {
+        [self downloadVersion:version atIndexPath:indexPath url:url];
         return;
     }
-
-    [self startInstallForVersion:version atIndexPath:indexPath url:url];
+    [self purchaseVersion:version];
 }
 
-- (void)copyInfoAtRow:(NSInteger)row {
-    NSString *text = row == 0 ? self.appData.bundleIdentifier : self.appData.version;
-    if (!text.length) return;
-    [[UIPasteboard generalPasteboard] setString:text];
-    self.copiedRow = row;
-    [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:row inSection:0]]
-                          withRowAnimation:UITableViewRowAnimationNone];
-    __weak typeof(self) weakSelf = self;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        __strong typeof(weakSelf) self = weakSelf;
-        if (!self) return;
-        self.copiedRow = -1;
-        [self.tableView reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:row inSection:0]]
-                              withRowAnimation:UITableViewRowAnimationNone];
-    });
-}
+#pragma mark - 接口下发安装包
 
-#pragma mark - 下载并安装
-
-- (void)startInstallForVersion:(ADStoreVersion *)version atIndexPath:(NSIndexPath *)indexPath url:(NSURL *)url {
-    self.installing = YES;
-    self.installingIndexPath = indexPath;
-    self.installProgress = -1;
+- (void)downloadVersion:(ADStoreVersion *)version atIndexPath:(NSIndexPath *)indexPath url:(NSURL *)url {
+    self.busy = YES;
+    self.busyIndexPath = indexPath;
+    self.progress = -1;
     [self.tableView reloadData];
 
     __weak typeof(self) weakSelf = self;
@@ -288,38 +225,71 @@
                                               progress:^(double progress) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        self.installProgress = progress;
-        [self refreshInstallingRow];
+        self.progress = progress;
+        [self refreshBusyRow];
     } completion:^(BOOL success, NSString *message) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
-        self.installing = NO;
-        self.installingIndexPath = nil;
-        self.installProgress = 0;
+        self.busy = NO;
+        self.busyIndexPath = nil;
+        self.progress = 0;
         [self.tableView reloadData];
-
         if (success) {
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"已开始安装"
-                                                                           message:[NSString stringWithFormat:@"版本 %@ 已提交安装，完成后图标会自动刷新。", version.version]
-                                                                    preferredStyle:UIAlertControllerStyleAlert];
-            [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
-                [self dismissEntireStack];
-            }]];
-            [self presentViewController:alert animated:YES completion:nil];
-        } else {
-            [self presentAlertWithTitle:@"安装失败" message:message.length ? message : @"系统拒绝安装"];
+            [self dismissEntireStack];
+            return;
         }
+        [self presentAlertWithTitle:@"安装失败" message:message.length ? message : @"系统拒绝安装"];
     }];
 }
 
-- (void)refreshInstallingRow {
-    if (!self.installingIndexPath) return;
-    UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:self.installingIndexPath];
+- (void)refreshBusyRow {
+    if (!self.busyIndexPath) return;
+    UITableViewCell *cell = [self.tableView cellForRowAtIndexPath:self.busyIndexPath];
     if (!cell) return;
-    NSString *progressText = self.installProgress < 0
-        ? @"下载中…"
-        : [NSString stringWithFormat:@"下载中 %d%%", (int)round(MAX(0.0, MIN(1.0, self.installProgress)) * 100)];
-    cell.detailTextLabel.text = progressText;
+    ADStoreVersion *v = self.versions[self.busyIndexPath.row];
+    NSString *external = v.externalID.length ? [NSString stringWithFormat:@"(%@)", v.externalID] : @"";
+    NSString *text = [NSString stringWithFormat:@"版本 %@%@", v.version, external];
+    if (self.progress >= 0) {
+        text = [NSString stringWithFormat:@"%@  下载中 %d%%", text, (int)round(MIN(1.0, self.progress) * 100)];
+    }
+    cell.textLabel.text = text;
+}
+
+#pragma mark - App Store 覆盖安装（没有下发文件时）
+
+- (void)purchaseVersion:(ADStoreVersion *)version {
+    NSString *trackID = [self.appData storeItemID] ?: @"0";
+    if ([trackID isEqualToString:@"0"] || !version.externalID.length) {
+        [self presentAlertWithTitle:@"无法降级" message:@"缺少 App Store ID 或版本标识，这个版本装不了。"];
+        return;
+    }
+
+    self.busy = YES;
+    [self.tableView reloadData];
+
+    // 提交后把面板收掉，别挡着系统密码框
+    __weak typeof(self) weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        __strong typeof(weakSelf) self = weakSelf;
+        [self dismissEntireStack];
+    });
+
+    [ADStoreInstaller watchInstallOfBundleURL:self.appData.bundleURL targetVersion:version.version];
+    [ADStoreInstaller installTrackID:trackID
+                          externalID:version.externalID
+                            bundleID:self.appData.bundleIdentifier
+                          completion:^(BOOL success, NSString *errorMessage) {
+        if (success) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIViewController *host = [ADHelper topViewController];
+            if (!host) return;
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"下载失败"
+                                                                           message:(errorMessage.length ? errorMessage : @"商店拒绝了该请求")
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+            [host presentViewController:alert animated:YES completion:nil];
+        });
+    }];
 }
 
 #pragma mark - 提示
