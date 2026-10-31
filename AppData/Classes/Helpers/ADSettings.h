@@ -1,5 +1,5 @@
 //
-//  ADSettings.m
+//  ADSettings.h
 //  AppData
 //
 //  Created by Fouad Raheb on 3/29/21.
@@ -14,14 +14,26 @@
 #define kAppearance                                         @"kAppearance"
 
 #define kCustomAppNames                                     @"CustomAppNames"
-#define kShortcutClearCaches                                 @"ShortcutClearCaches"
-#define kShortcutRootHide                                    @"ShortcutRootHide"
+#define kShortcutClearCaches                                @"ShortcutClearCaches"
+#define kShortcutRootHide                                   @"ShortcutRootHide"
 #define kStoreSource                                        @"ADStoreSource"
-#define kUninstallKeepData                                  @"ADUninstallKeepData"
+
+/// 打开目录用的文件管理器：0 = Filza（默认），1 = Fila
+#define kFileManager                                        @"ADFileManager"
+/// 降级文件下发接口模板，例如 https://host/ipa/{trackId}/{externalId}.ipa
+/// 支持占位符 {trackId} {externalId} {bundleId} {version}
+#define kIPADownloadTemplate                                @"ADIPADownloadTemplate"
 
 // Notification
 #define kAppDataSwipeUpPreferencesChangedNotification       @"com.milkway.apppro.swipeup-preferences-changed"
 #define kAppDataAppearancePreferencesChangedNotification    @"com.milkway.apppro.appearance-preferences-changed"
+// Darwin 跨进程通知：设置 App 写完就发，SpringBoard 收到后同步并转成本进程通知
+#define kAppDataPreferencesChangedDarwinNotification        "com.milkway.apppro.preferences-changed"
+
+typedef NS_ENUM(NSInteger, ADFileManagerKind) {
+    ADFileManagerKindFilza = 0,
+    ADFileManagerKindFila = 1,
+};
 
 @interface ADSettings : NSObject
 
@@ -36,13 +48,22 @@
 + (void)setInteger:(NSInteger)integer forKey:(NSString *)key;
 + (void)setBool:(BOOL)value forKey:(NSString *)key;
 
-#pragma mark - 降级接口 / 卸载方式
+#pragma mark - 降级接口
 + (NSInteger)storeSource;
 + (void)setStoreSource:(NSInteger)source;
 + (BOOL)shortcutClearCachesEnabled;
 + (BOOL)shortcutRootHideEnabled;
-+ (BOOL)uninstallKeepData;
-+ (void)setUninstallKeepData:(BOOL)keepData;
+
+#pragma mark - 文件管理器
++ (ADFileManagerKind)fileManager;
++ (void)setFileManager:(ADFileManagerKind)kind;
++ (NSArray<NSString *> *)fileManagerTitles;
++ (NSArray<NSString *> *)fileManagerValues;
++ (NSString *)titleForFileManager:(ADFileManagerKind)kind;
+
+#pragma mark - 降级文件接口
++ (NSString *)ipaDownloadTemplate;
++ (void)setIPADownloadTemplate:(NSString *)template;
 
 #pragma mark - Activation
 + (BOOL)swipeUpEnabled;

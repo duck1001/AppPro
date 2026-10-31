@@ -6,6 +6,7 @@
 //
 
 #import "ADSettings.h"
+#import <notify.h>
 
 @implementation ADSettings
 
@@ -23,16 +24,20 @@
     // Load tweak preferences
     self.userDefaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
     [self.userDefaults registerDefaults:self.class.defaultsDictionary];
-    [self.userDefaults addObserver:self forKeyPath:kSwipeUpEnabled options:NSKeyValueObservingOptionNew context:NULL];
-    [self.userDefaults addObserver:self forKeyPath:kAppearance options:NSKeyValueObservingOptionNew context:NULL];
+
+    // 设置 App 与 SpringBoard 是两个进程：写入方 notify_post，本进程收到后重新同步再发本地通知
+    __weak typeof(self) weakSelf = self;
+    int token = 0;
+    notify_register_dispatch(kAppDataPreferencesChangedDarwinNotification, &token, dispatch_get_main_queue(), ^(int __unused t) {
+        [weakSelf.userDefaults synchronize];
+        CFPreferencesAppSynchronize(CFSTR("com.milkway.apppro"));
+        [[NSNotificationCenter defaultCenter] postNotificationName:kAppDataSwipeUpPreferencesChangedNotification object:nil];
+        [[NSNotificationCenter defaultCenter] postNotificationName:kAppDataAppearancePreferencesChangedNotification object:nil];
+    });
 }
 
-- (void)observeValueForKeyPath:(NSString *) keyPath ofObject:(id) object change:(NSDictionary *) change context:(void *) context {
-    if ([keyPath isEqualToString:kSwipeUpEnabled]) {
-        [[NSNotificationCenter defaultCenter] postNotificationName:kAppDataSwipeUpPreferencesChangedNotification object:nil];
-    } else if ([keyPath isEqualToString:kAppearance]) {
-        [[NSNotificationCenter defaultCenter] postNotificationName:kAppDataAppearancePreferencesChangedNotification object:nil];
-    }
++ (void)notifyPreferencesChanged {
+    notify_post(kAppDataPreferencesChangedDarwinNotification);
 }
 
 + (NSDictionary *)defaultsDictionary {
@@ -41,7 +46,10 @@
         kForceTouchMenuEnabled:     @(NO),
         kShortcutClearCaches:       @(YES),
         kShortcutRootHide:          @(YES),
-        kAppearance:                @(ADAppearanceStyleDark)
+        kAppearance:                @(ADAppearanceStyleDark),
+        kStoreSource:               @(0),
+        kFileManager:               @(ADFileManagerKindFilza),
+        kIPADownloadTemplate:       @"",
     };
 }
 
@@ -58,12 +66,17 @@
 }
 
 + (void)setObject:(id)object forKey:(NSString *)key {
-    return [[self.sharedInstance userDefaults] setObject:object forKey:key];
+    [[self.sharedInstance userDefaults] setObject:object forKey:key];
+    [[self.sharedInstance userDefaults] synchronize];
+    [self notifyPreferencesChanged];
 }
 
 + (void)setBool:(BOOL)value forKey:(NSString *)key {
-    [[self.sharedInstance userDefaults] setBool:value forKey:key];
-    [[self.sharedInstance userDefaults] synchronize];
+    [self setObject:@(value) forKey:key];
+}
+
++ (void)setInteger:(NSInteger)integer forKey:(NSString *)key {
+    [self setObject:@(integer) forKey:key];
 }
 
 + (NSInteger)storeSource {
@@ -74,7 +87,6 @@
 
 + (void)setStoreSource:(NSInteger)source {
     [self setInteger:source forKey:kStoreSource];
-    [[self.sharedInstance userDefaults] synchronize];
 }
 
 + (BOOL)shortcutClearCachesEnabled {
@@ -89,17 +101,44 @@
     return value ? [defaults boolForKey:kShortcutRootHide] : YES;
 }
 
-+ (BOOL)uninstallKeepData {
+#pragma mark - File Manager
+
++ (ADFileManagerKind)fileManager {
+    NSInteger value = [self integerForKey:kFileManager];
+    return value == ADFileManagerKindFila ? ADFileManagerKindFila : ADFileManagerKindFilza;
+}
+
++ (void)setFileManager:(ADFileManagerKind)kind {
+    [self setInteger:kind forKey:kFileManager];
+}
+
++ (NSArray<NSString *> *)fileManagerTitles {
+    return @[@"Filza", @"Fila"];
+}
+
++ (NSArray<NSString *> *)fileManagerValues {
+    return @[[NSString stringWithFormat:@"%td", (NSInteger)ADFileManagerKindFilza],
+             [NSString stringWithFormat:@"%td", (NSInteger)ADFileManagerKindFila]];
+}
+
++ (NSString *)titleForFileManager:(ADFileManagerKind)kind {
+    switch (kind) {
+        case ADFileManagerKindFila: return @"Fila";
+        default: return @"Filza";
+    }
+}
+
+#pragma mark - IPA Download
+
++ (NSString *)ipaDownloadTemplate {
     NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
-    return [defaults boolForKey:kUninstallKeepData];
+    NSString *value = [defaults stringForKey:kIPADownloadTemplate];
+    return [value isKindOfClass:[NSString class]] ? value : @"";
 }
 
-+ (void)setUninstallKeepData:(BOOL)keepData {
-    [self setBool:keepData forKey:kUninstallKeepData];
-}
-
-+ (void)setInteger:(NSInteger)integer forKey:(NSString *)key {
-    return [[self.sharedInstance userDefaults] setInteger:integer forKey:key];
++ (void)setIPADownloadTemplate:(NSString *)template {
+    NSString *value = [template isKindOfClass:[NSString class]] ? [template stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
+    [self setObject:(value ?: @"") forKey:kIPADownloadTemplate];
 }
 
 #pragma mark - Activation
@@ -115,12 +154,12 @@
 #pragma mark - Appearance
 
 + (ADAppearanceStyle)appearanceStyle {
-    ADAppearanceStyle currentValue = [ADSettings integerForKey:kAppearance];
-    if (@available(iOS 13.0, *)) { } else { // iOS 12 or older
-        if (currentValue == ADAppearanceStyleAutomatic) {
-            [ADSettings setInteger:ADAppearanceStyleDark forKey:kAppearance];
-            return ADAppearanceStyleDark;
-        }
+    ADAppearanceStyle currentValue = (ADAppearanceStyle)[self integerForKey:kAppearance];
+    if (@available(iOS 13.0, *)) {
+        // iOS 13+ 支持自动
+    } else if (currentValue == ADAppearanceStyleAutomatic) {
+        // 旧系统没有自动外观：返回深色，但不写回偏好（getter 不应该有副作用）
+        return ADAppearanceStyleDark;
     }
     return currentValue;
 }
@@ -153,20 +192,23 @@
 #pragma mark - Custom App Names
 
 + (NSString *)customAppNameForBundleIdentifier:(NSString *)identifier {
+    if (!identifier.length) return nil;
     return [[ADSettings.sharedInstance.userDefaults dictionaryForKey:kCustomAppNames] objectForKey:identifier];
 }
 
 + (void)setCustomAppName:(NSString *)name forBundleIdentifier:(NSString *)bundleIdentifier {
     if (!bundleIdentifier) return;
-    
+
     NSDictionary *dictionary = [ADSettings.sharedInstance.userDefaults dictionaryForKey:kCustomAppNames];
     NSMutableDictionary *mutableDictionary = dictionary ? [dictionary mutableCopy] : [NSMutableDictionary new];
-    if (name) {
+    if (name.length) {
         [mutableDictionary setObject:name forKey:bundleIdentifier];
     } else {
         [mutableDictionary removeObjectForKey:bundleIdentifier];
     }
     [ADSettings.sharedInstance.userDefaults setObject:mutableDictionary forKey:kCustomAppNames];
+    [ADSettings.sharedInstance.userDefaults synchronize];
+    [self notifyPreferencesChanged];
 }
 
 @end

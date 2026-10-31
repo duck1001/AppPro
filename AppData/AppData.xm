@@ -2,6 +2,9 @@
 #import "ADRoothideManager.h"
 #import "ADProgressHUD.h"
 
+/// 黑名单变化后重建该 App 的快捷菜单（定义在文件末尾）
+static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
+
 %group SHARED_HOOKS
 
 #pragma mark - Swipe Up on Icon
@@ -14,37 +17,32 @@
     %log;
     SBIconImageView *r = %orig;
     if (![r isKindOfClass:NSClassFromString(@"SBFolderIconImageView")]
-        && [r respondsToSelector:@selector(setAdSwipeGestureRecognizer:)]) {
-        [[NSNotificationCenter defaultCenter] addObserver:r selector:@selector(appDataPreferencesChanged) name:kAppDataSwipeUpPreferencesChangedNotification object:nil];
-        
-        // Create Gesture Recognizer
-        self.adSwipeGestureRecognizer = [[UISwipeGestureRecognizer alloc] initWithTarget:r action:@selector(appDataDidSwipeUp:)];
-        self.adSwipeGestureRecognizer.direction = (UISwipeGestureRecognizerDirectionUp);
+        && [r respondsToSelector:@selector(setAdSwipeGestureRecognizer:)]
+        && !r.adSwipeGestureRecognizer) {
+        // 图标视图可能被复用重建，只在第一次装上，避免重复加手势
+        // 手势常驻，开关在触发时判断：设置里一改就生效，不用监听通知
+        UISwipeGestureRecognizer *gesture = [[UISwipeGestureRecognizer alloc] initWithTarget:r action:@selector(appDataDidSwipeUp:)];
+        gesture.direction = UISwipeGestureRecognizerDirectionUp;
+        r.adSwipeGestureRecognizer = gesture;
         r.userInteractionEnabled = YES;
-        
-        // Add gesture if enabled
-        [self appDataPreferencesChanged];
+        [r addGestureRecognizer:gesture];
     }
     return r;
 }
 
 %new
-- (void)appDataPreferencesChanged {
-    if ([ADSettings swipeUpEnabled]) {
-        if (![self.gestureRecognizers containsObject:self.adSwipeGestureRecognizer]) {
-            [self addGestureRecognizer:self.adSwipeGestureRecognizer];
-        }
-    } else {
-        if ([self.gestureRecognizers containsObject:self.adSwipeGestureRecognizer]) {
-            [self removeGestureRecognizer:self.adSwipeGestureRecognizer];
-        }
-    }
+- (void)appDataDidSwipeUp:(UIGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateEnded) return;
+    if (![ADSettings swipeUpEnabled]) return;
+    [ADDataViewController presentControllerFromSBIconImageView:self fromContextMenu:NO];
 }
 
-%new
-- (void)appDataDidSwipeUp:(UIGestureRecognizer *)gesture {
-    if (gesture.state == UIGestureRecognizerStateEnded) {
-        [ADDataViewController presentControllerFromSBIconImageView:self fromContextMenu:NO];
+// 兜底：SpringBoard 重建/复用图标视图后，如果没面板开着，透明度必须是 1
+- (void)didMoveToWindow {
+    %orig;
+    if (!self.window) return;
+    if (![ADDataViewController isIconCurrentlyHidden:self] && self.alpha < 1.0) {
+        self.alpha = 1.0;
     }
 }
 
@@ -78,6 +76,20 @@
             NSString *bundleID = [ADHelper bundleIdentifierForIconView:self];
             if (bundleID.length) {
                 NSMutableArray *newItems = [NSMutableArray arrayWithArray:items?:@[]];
+                // 同一个 type 只留一份：刷新过 dynamicApplicationShortcutItems 之后
+                // 系统给的数组里可能已经带着我们自己的项，再插就会重复
+                NSSet *ownTypes = [NSSet setWithObjects:kSBApplicationShortcutItemType,
+                                   kSBApplicationShortcutClearCachesType,
+                                   kSBApplicationShortcutBlacklistAddType,
+                                   kSBApplicationShortcutBlacklistRemoveType, nil];
+                NSIndexSet *duplicates = [newItems indexesOfObjectsPassingTest:^BOOL(id obj, NSUInteger idx, BOOL *stop) {
+                    if (![obj respondsToSelector:@selector(type)]) return NO;
+                    id type = [obj valueForKey:@"type"];
+                    if (![type isKindOfClass:[NSString class]]) return NO;
+                    return [ownTypes containsObject:type];
+                }];
+                if (duplicates.count) [newItems removeObjectsAtIndexes:duplicates];
+
                 NSArray *appProItems = [ADHelper applicationShortcutItemsForBundleIdentifier:bundleID];
                 for (NSInteger i = (NSInteger)appProItems.count - 1; i >= 0; i--) {
                     [newItems insertObject:appProItems[i] atIndex:0];
@@ -98,10 +110,35 @@
         [ADDataViewController presentControllerFromSBIconView:iconView fromContextMenu:YES];
     } else if ([item.type isEqualToString:kSBApplicationShortcutBlacklistAddType]
                || [item.type isEqualToString:kSBApplicationShortcutBlacklistRemoveType]) {
+        // 连点会两次写同一个键，加一个 1 秒节流
+        static NSTimeInterval lastBlacklistAt = 0;
+        NSTimeInterval now = [NSDate date].timeIntervalSince1970;
+        if (now - lastBlacklistAt < 1.0) return;
+        lastBlacklistAt = now;
+
         BOOL add = [item.type isEqualToString:kSBApplicationShortcutBlacklistAddType];
         ADRoothideManager *manager = [ADRoothideManager sharedInstance];
-        [manager setApp:bundleID blacklisted:add];
+        // 加入就加入、移出就移出：只写配置，不碰 App 进程
+        BOOL ok = [manager setApp:bundleID blacklisted:add];
+        if (ok) {
+            // 按新状态重建该 App 的快捷菜单，下次长按显示的就是反向操作
+            ADRefreshShortcutItemsForBundleID(bundleID);
+        } else {
+            ADProgressHUD *hud = [[ADProgressHUD alloc] initWithTitle:@"RootHide 配置写入失败"];
+            UIViewController *root = [ADHelper topViewController];
+            [root presentViewController:hud animated:YES completion:^{
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                    [hud dismissViewControllerAnimated:YES completion:nil];
+                });
+            }];
+        }
     } else if ([item.type isEqualToString:kSBApplicationShortcutClearCachesType]) {
+        // 连点两次会起两个清理任务
+        static NSTimeInterval lastClearAt = 0;
+        NSTimeInterval clearNow = [NSDate date].timeIntervalSince1970;
+        if (clearNow - lastClearAt < 3.0) return;
+        lastClearAt = clearNow;
+
         ADProgressHUD *hud = [[ADProgressHUD alloc] initWithTitle:@"正在清理缓存"];
         UIViewController *root = nil;
         UIApplication *app = [UIApplication sharedApplication];
@@ -117,7 +154,8 @@
         }
         if (!root) root = app.keyWindow.rootViewController;
         while (root.presentedViewController) root = root.presentedViewController;
-        [root presentViewController:hud animated:YES completion:^{
+
+        void (^runClear)(void) = ^{
             [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total, unsigned long long bytes) {
                 [hud updateProgress:(total > 0 ? (CGFloat)done / (CGFloat)total : 1.0)];
                 [hud updateText:[ADHelper formattedBytes:bytes]];
@@ -128,7 +166,14 @@
                     [hud dismissViewControllerAnimated:YES completion:nil];
                 });
             }];
-        }];
+        };
+
+        // 没有可 present 的控制器时 completion 不会执行，活还是要干
+        if (root) {
+            [root presentViewController:hud animated:YES completion:runClear];
+        } else {
+            runClear();
+        }
     } else {
         %orig;
     }
@@ -141,6 +186,29 @@
             && ![self.icon isKindOfClass:%c(SBWidgetIcon)];
     }
     return YES;
+}
+
+/// 黑名单状态变了以后，让该 App 的快捷菜单按新状态重建
+static void ADRefreshShortcutItemsForBundleID(NSString *bundleID) {
+    if (!bundleID.length) return;
+    @try {
+        Class controllerClass = NSClassFromString(@"SBApplicationController");
+        id controller = [controllerClass respondsToSelector:@selector(sharedInstance)]
+            ? [controllerClass performSelector:@selector(sharedInstance)] : nil;
+        if (!controller || ![controller respondsToSelector:@selector(applicationWithBundleIdentifier:)]) return;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+        id app = [controller performSelector:@selector(applicationWithBundleIdentifier:) withObject:bundleID];
+#pragma clang diagnostic pop
+        if (!app) return;
+
+        NSArray *items = [ADHelper applicationShortcutItemsForBundleIdentifier:bundleID];
+        if ([app respondsToSelector:@selector(setDynamicApplicationShortcutItems:)]) {
+            [app setValue:items forKey:@"dynamicApplicationShortcutItems"];
+        }
+    } @catch (NSException *exception) {
+        NSLog(@"[AppPro] 刷新快捷菜单失败: %@", exception);
+    }
 }
 
 %end
@@ -178,59 +246,7 @@
 %end
 
 
-%group IOS12_AND_OLDER_HOOKS
-
-%hook SBUIAppIconForceTouchControllerDataProvider
-
-- (id)applicationShortcutItems {
-    if ([ADSettings forceTouchMenuEnabled]) {
-        NSArray *originalItems = %orig;
-        NSMutableArray *newItems = [NSMutableArray arrayWithArray:originalItems ?: @[]];
-        SBSApplicationShortcutItem *shortcutItem = [ADHelper applicationShortcutItem];
-        if (shortcutItem) {
-            [newItems insertObject:shortcutItem atIndex:0];
-        }
-        return newItems;
-    }
-    return %orig;
-}
-
-%end
-
-%hook SBUIAppIconForceTouchController
-
-- (void)appIconForceTouchShortcutViewController:(id)arg1 activateApplicationShortcutItem:(SBSApplicationShortcutItem *)item {
-    if ([item.type isEqualToString:kSBApplicationShortcutClearCachesType]) {
-        [self dismissAnimated:YES withCompletionHandler:nil];
-        [ADHelper clearCachesOfRunningApplicationsWithCompletion:^(NSInteger count, NSString *formattedSize) {
-        }];
-        return;
-    }
-    if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
-        [self dismissAnimated:YES withCompletionHandler:nil];
-        
-        SBUIAppIconForceTouchControllerDataProvider* _dataProvider = [self valueForKey:@"_dataProvider"];
-        SBIconView *iconView = (SBIconView *)_dataProvider.gestureRecognizer.view;
-        
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.2 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            [ADDataViewController presentControllerFromSBIconView:iconView fromContextMenu:YES];
-        });
-    } else {
-        %orig;
-    }
-}
-
-%end
-
-%end
-
-
 %ctor {
     %init(SHARED_HOOKS);
-    
-    if (@available(iOS 13, *)) {
-        %init(IOS13_AND_NEWER_HOOKS);
-    } else {
-        %init(IOS12_AND_OLDER_HOOKS);
-    }
+    %init(IOS13_AND_NEWER_HOOKS);
 }

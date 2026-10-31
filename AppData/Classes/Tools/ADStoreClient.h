@@ -18,6 +18,8 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 @property (nonatomic, copy) NSString *externalID;
 @property (nonatomic, copy) NSString *date;
 @property (nonatomic, assign) long long size;
+/// 接口直接下发的安装包地址（可选）
+@property (nonatomic, copy) NSString *downloadURL;
 @end
 
 @interface ADStoreClient : NSObject
@@ -42,5 +44,13 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 - (void)fetchVersionsForBundleID:(NSString *)bundleID
                           itemID:(NSString *)itemID
                       completion:(void (^)(NSArray<ADStoreVersion *> *versions, NSString *errorMessage))completion;
+
+/// 解析某个历史版本的安装包地址：
+///   1) 设置里配置了文件接口模板 → 按模板拼（{trackId} {externalId} {bundleId} {version}）
+///   2) 否则用接口行里自带的 download URL
+/// 两者都没有返回 nil
+- (NSURL *)downloadURLForVersion:(ADStoreVersion *)version
+                        bundleID:(NSString *)bundleID
+                         trackID:(NSString *)trackID;
 
 @end

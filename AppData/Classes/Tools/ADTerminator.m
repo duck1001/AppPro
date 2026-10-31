@@ -38,6 +38,6 @@ static void initializeFunctions() {
     if (handle) {
         SBSApplicationTerminationAssertionCreateWithError_Ptr = dlsym(handle, "SBSApplicationTerminationAssertionCreateWithError");
         SBSApplicationTerminationAssertionInvalidate_Ptr = dlsym(handle, "SBSApplicationTerminationAssertionInvalidate");
-        dlclose(handle);
+        // 不 dlclose：dlsym 拿到的指针属于这个 handle，关掉就变成悬空指针
     }
 }

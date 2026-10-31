@@ -8,10 +8,7 @@
 #import "ADHelper.h"
 #import "ADZipArchive.h"
 
-#import <spawn.h>
-#import <sys/wait.h>
-
-extern char **environ;
+#import <dlfcn.h>
 
 @interface LSApplicationWorkspace : NSObject
 + (instancetype)defaultWorkspace;
@@ -20,10 +17,34 @@ extern char **environ;
 
 @interface ADHelper ()
 @property (nonatomic, strong) NSBundle *resoucesBundle;
+
++ (NSURL *)URLWithScheme:(NSString *)scheme path:(NSString *)encodedPath;
++ (void)openCandidateURLs:(NSArray<NSURL *> *)urls atIndex:(NSUInteger)index fromController:(UIViewController *)controller;
++ (void)showOpenDirectoryFailureFromController:(UIViewController *)controller;
 @end
 
 @implementation ADHelper
 
+
++ (NSString *)primaryJBRoot {
+    // 插件自身就装在 jbroot 里：从 dyld 记录的镜像路径反推，不依赖枚举目录
+    // （SpringBoard 沙盒下列不出 .jbroot-* 条目，枚举并不可靠）
+    Dl_info info;
+    if (dladdr((__bridge const void *)self, &info) && info.dli_fname) {
+        NSString *imagePath = [NSString stringWithUTF8String:info.dli_fname];
+        for (NSString *marker in @[@"/Library/MobileSubstrate/DynamicLibraries/",
+                                   @"/Library/TweakInject/",
+                                   @"/usr/lib/",
+                                   @"/Library/"]) {
+            NSRange range = [imagePath rangeOfString:marker];
+            if (range.location == NSNotFound || range.location == 0) continue;
+            return [imagePath substringToIndex:range.location];
+        }
+    }
+    // 兜底：/var/jb 符号链接
+    if ([[NSFileManager defaultManager] fileExistsAtPath:@"/var/jb"]) return @"/var/jb";
+    return nil;
+}
 
 + (NSArray<NSString *> *)jbrootPaths {
     static NSArray *cached;
@@ -33,6 +54,10 @@ extern char **environ;
 
     NSMutableArray *roots = [NSMutableArray array];
     NSFileManager *fm = [NSFileManager defaultManager];
+
+    // 0) 从插件自身镜像反推，最可靠
+    NSString *primary = [self primaryJBRoot];
+    if (primary.length) [roots addObject:primary];
 
     // 1) /var/mobile/Containers/Shared/AppGroup/.jbroot-*
     for (NSString *name in [fm contentsOfDirectoryAtPath:@"/var/mobile/Containers/Shared/AppGroup" error:nil]) {
@@ -52,7 +77,14 @@ extern char **environ;
     NSString *env = NSProcessInfo.processInfo.environment[@"JBROOT"];
     if (env.length) [roots addObject:env];
 
-    cached = [roots copy];
+    // 去重，保持顺序
+    NSMutableArray *unique = [NSMutableArray array];
+    for (NSString *root in roots) {
+        if (!root.length) continue;
+        if (![unique containsObject:root]) [unique addObject:root];
+    }
+
+    cached = [unique copy];
     cachedAt = [NSDate date];
     return cached;
 }
@@ -104,22 +136,66 @@ extern char **environ;
 #pragma mark - Helpers
 
 + (void)openDirectoryAtURL:(NSURL *)url fromController:(UIViewController *)controller {
-    NSString *path = [url.path stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    // 直接尝试打开，canOpenURL 只在两个都失败后用于提示 —— 省掉一次同步探测的往返
-    NSURL *filzaURL = [NSURL URLWithString:[@"filza://view" stringByAppendingString:path]];
-    [[UIApplication sharedApplication] openURL:filzaURL options:@{UIApplicationOpenURLOptionUniversalLinksOnly: @NO}
-                             completionHandler:^(BOOL success) {
+    if (!url.path.length) {
+        [self showOpenDirectoryFailureFromController:controller];
+        return;
+    }
+
+    // URLPathAllowedCharacterSet 保留 "/"，空格/中文会被编码，Filza 能正确解析
+    NSString *encodedPath = [url.path stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: url.path;
+
+    NSMutableArray<NSURL *> *candidates = [NSMutableArray array];
+    ADFileManagerKind preferred = [ADSettings fileManager];
+    if (preferred == ADFileManagerKindFila) {
+        [candidates addObject:[self URLWithScheme:@"fila" path:encodedPath]];
+        [candidates addObject:[NSURL URLWithString:[NSString stringWithFormat:@"fila://open?path=%@",
+                                                    [encodedPath stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: encodedPath]]];
+        [candidates addObject:[self URLWithScheme:@"filza" path:encodedPath]];
+    } else {
+        [candidates addObject:[self URLWithScheme:@"filza" path:encodedPath]];
+        [candidates addObject:[self URLWithScheme:@"fila" path:encodedPath]];
+    }
+    [candidates addObject:[NSURL URLWithString:[@"ifile://file://" stringByAppendingString:encodedPath]]];
+
+    [self openCandidateURLs:candidates atIndex:0 fromController:controller];
+}
+
+/// 依次尝试候选 scheme，全都打不开才提示
++ (void)openCandidateURLs:(NSArray<NSURL *> *)urls atIndex:(NSUInteger)index fromController:(UIViewController *)controller {
+    if (index >= urls.count) {
+        [self showOpenDirectoryFailureFromController:controller];
+        return;
+    }
+    NSURL *candidate = urls[index];
+    if (!candidate || !candidate.scheme.length) {
+        [self openCandidateURLs:urls atIndex:index + 1 fromController:controller];
+        return;
+    }
+    [[UIApplication sharedApplication] openURL:candidate options:@{} completionHandler:^(BOOL success) {
         if (success) return;
-        NSURL *ifileURL = [NSURL URLWithString:[@"ifile://file://" stringByAppendingString:path]];
-        [[UIApplication sharedApplication] openURL:ifileURL options:@{} completionHandler:^(BOOL ok) {
-            if (ok) return;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                UIAlertController *alertController = [UIAlertController alertControllerWithTitle:@"App Pro" message:@"需要安装 Filza 才能打开所选目录" preferredStyle:UIAlertControllerStyleAlert];
-                [alertController addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-                [controller presentViewController:alertController animated:YES completion:nil];
-            });
-        }];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self openCandidateURLs:urls atIndex:index + 1 fromController:controller];
+        });
     }];
+}
+
++ (NSURL *)URLWithScheme:(NSString *)scheme path:(NSString *)encodedPath {
+    // filza://view/var/mobile/... 这种形式，路径部分保持 "/" 不转义
+    return [NSURL URLWithString:[NSString stringWithFormat:@"%@://view%@", scheme, encodedPath]];
+}
+
++ (void)showOpenDirectoryFailureFromController:(UIViewController *)controller {
+    NSString *selected = [ADSettings titleForFileManager:[ADSettings fileManager]];
+    NSString *message = [NSString stringWithFormat:@"需要安装 %@ 才能打开所选目录（也可以在 App Pro 设置里切换 Filza / Fila）。", selected];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIViewController *host = controller ?: [self topViewController];
+        if (!host) return;
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"App Pro"
+                                                                       message:message
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [host presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 + (SBSApplicationShortcutItem *)applicationShortcutItem {
@@ -223,7 +299,8 @@ extern char **environ;
 
 + (void)clearDirectoryContents:(NSURL *)dir {
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSArray *children = [fm contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:NSDirectoryEnumerationSkipsHiddenFiles error:nil];
+    // 不清隐藏文件会导致"清完体积还在"，和面板里的清缓存保持一致
+    NSArray *children = [fm contentsOfDirectoryAtURL:dir includingPropertiesForKeys:nil options:0 error:nil];
     for (NSURL *child in children) {
         [fm removeItemAtURL:child error:nil];
     }
@@ -248,7 +325,7 @@ extern char **environ;
     unsigned long long total = 0;
     NSDirectoryEnumerator *enumerator = [manager enumeratorAtURL:url
                                      includingPropertiesForKeys:@[NSURLFileSizeKey, NSURLIsRegularFileKey]
-                                                        options:NSDirectoryEnumerationSkipsHiddenFiles
+                                                        options:0
                                                    errorHandler:nil];
     for (NSURL *file in enumerator) {
         NSNumber *size = nil;
@@ -317,29 +394,6 @@ extern char **environ;
 
 #pragma mark - IPA 安装（原地覆盖）
 
-+ (NSDictionary *)infoPlistForIPAAtPath:(NSString *)path {
-    if (!path.length) return nil;
-    NSString *workDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProMeta"];
-    NSFileManager *manager = [NSFileManager defaultManager];
-    [manager removeItemAtPath:workDir error:nil];
-    [manager createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
-
-    [ADZipArchive extractArchiveAtPath:path toDirectory:workDir matchingName:@"Info.plist" error:nil];
-
-    NSString *payload = [workDir stringByAppendingPathComponent:@"Payload"];
-    for (NSString *item in [manager contentsOfDirectoryAtPath:payload error:nil]) {
-        if (![[item pathExtension].lowercaseString isEqualToString:@"app"]) continue;
-        NSString *plistPath = [[payload stringByAppendingPathComponent:item] stringByAppendingPathComponent:@"Info.plist"];
-        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:plistPath];
-        if ([info isKindOfClass:[NSDictionary class]]) {
-            [manager removeItemAtPath:workDir error:nil];
-            return info;
-        }
-    }
-    [manager removeItemAtPath:workDir error:nil];
-    return nil;
-}
-
 + (BOOL)installAppBundleAtPath:(NSString *)appPath error:(NSString **)errorMessage {
     Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
     id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
@@ -383,7 +437,7 @@ extern char **environ;
         };
 
         if (!path.length) {
-            finish(NO, @"IPA 路径无效");
+            finish(NO, @"安装包路径无效");
             return;
         }
 
@@ -393,7 +447,7 @@ extern char **environ;
         [manager createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
 
         NSError *unzipError = nil;
-        [ADZipArchive extractArchiveAtPath:path toDirectory:workDir error:&unzipError];
+        BOOL extracted = [ADZipArchive extractArchiveAtPath:path toDirectory:workDir error:&unzipError];
 
         NSString *payload = [workDir stringByAppendingPathComponent:@"Payload"];
         NSString *appPath = nil;
@@ -404,14 +458,20 @@ extern char **environ;
             }
         }
         if (!appPath) {
-            finish(NO, unzipError.localizedDescription.length ? unzipError.localizedDescription : @"IPA 结构异常");
+            [manager removeItemAtPath:workDir error:nil];
+            NSString *message = unzipError.localizedDescription.length
+                ? unzipError.localizedDescription
+                : (extracted ? @"安装包里没有 Payload/*.app" : @"解包失败");
+            finish(NO, message);
             return;
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
             NSString *reason = nil;
             BOOL ok = [self installAppBundleAtPath:appPath error:&reason];
-            if (completion) completion(ok, reason);
+            // 装完把解包出来的整份 App 删掉，别把 tmp 撑爆
+            [[NSFileManager defaultManager] removeItemAtPath:workDir error:nil];
+            finish(ok, reason);
         });
     });
 }

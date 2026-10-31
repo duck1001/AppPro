@@ -35,6 +35,15 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 @property (nonatomic, assign, readonly) ADAppInstallType installType;
 /// 系统应用不允许删除
 @property (nonatomic, assign, readonly) BOOL isRemovable;
+/// 卸载按钮的说明文字（含数据 / 越狱应用 / 系统应用）
+- (NSString *)uninstallDetailText;
+/// 是否 jbroot 里由 Sileo/Zebra 安装的 deb 应用
+- (BOOL)isJailbreakApp;
+/// 是否提供降级：只有 App Store 安装的第三方应用可以，苹果官方（系统自带或商店装的）与巨魔一律不行
+@property (nonatomic, assign, readonly) BOOL isDowngradeable;
+
+/// 苹果官方应用（系统自带或 com.apple. 前缀）
+- (BOOL)isAppleBundledApp;
 
 @property (nonatomic, strong) NSURL *bundleURL;
 @property (nonatomic, strong) NSURL *dataContainerURL;
@@ -69,27 +78,18 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 - (void)openInAppStore;
 - (NSString *)storeItemID;
 
-/// 购买该 App 的 Apple ID（来自 iTunesMetadata，可能为 nil）
-- (NSString *)purchaseAccount;
-
-/// 当前 App Store 登录账号（来自 com.apple.AppStore 偏好，可能为 nil）
-+ (NSString *)currentStoreAccount;
-
-/// 归属校验：购买者 vs 当前登录账号；返回 nil 表示一致或无法判定
 
 #pragma mark - Uninstall
 
-/// 卸载应用
-/// keepData = YES：保留数据容器（App 本体删除/卸载，数据留下）
-/// keepData = NO ：彻底删除，应用与数据容器一起清除
-- (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL success))completion;
-
-/// 彻底删除（等价于 keepData = NO）
+/// 彻底删除：应用与数据容器一起清除
+- (void)uninstallApp:(void (^)(BOOL success))completion;
 
 #pragma mark - Permissions
 
 - (NSArray <NSDictionary *> *)getPermissions;
-- (void)resetAllAppPermissions;
+/// 重置该 App 的全部权限（逐个 TCC 服务 + kTCCServiceAll 兜底）
+/// 返回 0 = 全部成功；>0 = 有失败项；-1 = 拿不到 App 的 bundle
+- (NSInteger)resetAllAppPermissions;
 
 #pragma mark - Reset App
 - (void)getAppUsageDirectorySizeWithCompletion:(void(^)(NSString *formattedSize))completion;
@@ -104,8 +104,6 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 
 - (void)setAppBadgeCount:(NSInteger)badgeCount;
 - (NSInteger)appBadgeCount;
-
-#pragma mark Offload App
 
 
 @end

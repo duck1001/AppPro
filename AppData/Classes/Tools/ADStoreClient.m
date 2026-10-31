@@ -28,6 +28,12 @@ static long long ADStoreLongLong(id value) {
 @interface ADStoreClient ()
 @property (nonatomic, strong) NSURLSession *session;
 @property (nonatomic, copy) NSString *usedSourceName;
+
+- (void)lookupTrackIDWithURLStrings:(NSArray<NSString *> *)urlStrings
+                            atIndex:(NSUInteger)index
+                           bundleID:(NSString *)bundleID
+                              cache:(NSMutableDictionary<NSString *, NSNumber *> *)cache
+                         completion:(void (^)(unsigned long long))completion;
 @end
 
 @implementation ADStoreClient
@@ -261,9 +267,28 @@ static long long ADStoreLongLong(id value) {
         return;
     }
 
-    NSString *encoded = [bundleID stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]];
-    NSString *string = [NSString stringWithFormat:@"https://itunes.apple.com/lookup?bundleId=%@&country=cn", encoded ?: bundleID];
-    NSURLSessionDataTask *task = [self.session dataTaskWithURL:[NSURL URLWithString:string] completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+    NSString *encoded = [bundleID stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: bundleID;
+    // 先不带 country（默认美国区），查不到再试中国区：写死一个区域会让另一区的 App 永远查不到
+    NSArray<NSString *> *urlStrings = @[
+        [NSString stringWithFormat:@"https://itunes.apple.com/lookup?bundleId=%@", encoded],
+        [NSString stringWithFormat:@"https://itunes.apple.com/lookup?bundleId=%@&country=cn", encoded],
+    ];
+    [self lookupTrackIDWithURLStrings:urlStrings atIndex:0 bundleID:bundleID cache:cache completion:completion];
+}
+
+- (void)lookupTrackIDWithURLStrings:(NSArray<NSString *> *)urlStrings
+                            atIndex:(NSUInteger)index
+                           bundleID:(NSString *)bundleID
+                              cache:(NSMutableDictionary<NSString *, NSNumber *> *)cache
+                         completion:(void (^)(unsigned long long))completion {
+    if (index >= urlStrings.count) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(0);
+        });
+        return;
+    }
+
+    NSURLSessionDataTask *task = [self.session dataTaskWithURL:[NSURL URLWithString:urlStrings[index]] completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         unsigned long long trackID = 0;
         @try {
             if (data.length) {
@@ -281,12 +306,15 @@ static long long ADStoreLongLong(id value) {
         } @catch (NSException *exception) {
             NSLog(@"[AppPro] itunes lookup failed: %@", exception);
         }
+
         if (trackID) {
             @synchronized (cache) { cache[bundleID] = @(trackID); }
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(trackID);
+            });
+            return;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(trackID);
-        });
+        [self lookupTrackIDWithURLStrings:urlStrings atIndex:index + 1 bundleID:bundleID cache:cache completion:completion];
     }];
     [task resume];
 }
@@ -312,9 +340,53 @@ static long long ADStoreLongLong(id value) {
                 else version.size = (long long)value;
             }
         }
+        // 接口可选下发安装包地址：有就用，没有就按设置里的模板拼
+        for (NSString *key in @[@"download_url", @"downloadURL", @"downloadUrl", @"ipa_url", @"ipa", @"file", @"url"]) {
+            NSString *candidate = ADStoreString(row[key]);
+            if (!candidate.length) continue;
+            NSString *lower = candidate.lowercaseString;
+            if ([lower hasPrefix:@"http://"] || [lower hasPrefix:@"https://"]) {
+                version.downloadURL = candidate;
+                break;
+            }
+        }
         if (version.version.length) [versions addObject:version];
     }
     return versions;
+}
+
+
+#pragma mark - 安装包地址
+
+- (NSURL *)downloadURLForVersion:(ADStoreVersion *)version bundleID:(NSString *)bundleID trackID:(NSString *)trackID {
+    if (![version isKindOfClass:[ADStoreVersion class]]) return nil;
+
+    NSString *candidate = nil;
+    NSString *template = [ADSettings ipaDownloadTemplate];
+
+    if (template.length) {
+        // 用户显式配置了文件接口，优先按模板拼
+        NSString *bundleToken = bundleID.length
+            ? ([bundleID stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: bundleID)
+            : @"";
+        NSString *versionToken = version.version.length
+            ? ([version.version stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: version.version)
+            : @"";
+        candidate = template;
+        candidate = [candidate stringByReplacingOccurrencesOfString:@"{trackId}" withString:(trackID.length ? trackID : @"0")];
+        candidate = [candidate stringByReplacingOccurrencesOfString:@"{externalId}" withString:(version.externalID.length ? version.externalID : @"0")];
+        candidate = [candidate stringByReplacingOccurrencesOfString:@"{bundleId}" withString:bundleToken];
+        candidate = [candidate stringByReplacingOccurrencesOfString:@"{version}" withString:versionToken];
+    } else if (version.downloadURL.length) {
+        candidate = version.downloadURL;
+    }
+
+    if (!candidate.length) return nil;
+    NSURL *url = [NSURL URLWithString:candidate];
+    if (!url || !url.scheme.length || !url.host.length) return nil;
+    NSString *scheme = url.scheme.lowercaseString;
+    if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) return nil;
+    return url;
 }
 
 @end

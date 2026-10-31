@@ -25,6 +25,10 @@
 @property (nonatomic, strong) SBApplication *sbApplication;
 
 @property (nonatomic, strong) LSApplicationProxy *appProxy;
+
+/// installType 要探路径、查收据、扫 jbroot，面板里每行都会问一次，算一遍缓存起来
+@property (nonatomic, assign) BOOL installTypeResolved;
+@property (nonatomic, assign) ADAppInstallType cachedInstallType;
 @end
 
 @implementation ADAppData
@@ -114,50 +118,51 @@
 }
 
 - (void)loadMoreInfo {
-    // Other Info
+    // 同步读完：Info.plist 就在 bundle 里，读一次是毫秒级；
+    // 异步写属性会和表格读取抢数据，还拿不到 reload 时机。
     self.entitlements = self.appProxy.entitlements;
-    self.entitlementsIdentifiers = self.entitlements.allKeys;
-    
-    ASYNC({
-        NSURL *infoPlistURL = [self.bundleURL URLByAppendingPathComponent:@"Info.plist"];
-        NSDictionary *infoDictionary = [NSDictionary dictionaryWithContentsOfURL:infoPlistURL];
-        
-        if (infoDictionary) {
-            // URL Schemes
-            NSArray *bundleURLTypes = [infoDictionary objectForKey:@"CFBundleURLTypes"];
-            if ([bundleURLTypes isKindOfClass:[NSArray class]]) {
-                if (bundleURLTypes.firstObject && [bundleURLTypes.firstObject isKindOfClass:[NSDictionary class]]) {
-                    id urlSchemes = [bundleURLTypes.firstObject objectForKey:@"CFBundleURLSchemes"];
-                    if ([urlSchemes isKindOfClass:[NSArray class]]) {
-                        self.urlSchemes = urlSchemes;
-                    }
-                }
+    NSArray *keys = self.entitlements.allKeys;
+    self.entitlementsIdentifiers = [keys sortedArrayUsingSelector:@selector(localizedCaseInsensitiveCompare:)];
+
+    NSURL *infoPlistURL = [self.bundleURL URLByAppendingPathComponent:@"Info.plist"];
+    NSDictionary *infoDictionary = [NSDictionary dictionaryWithContentsOfURL:infoPlistURL];
+    if (![infoDictionary isKindOfClass:[NSDictionary class]]) {
+        return;
+    }
+
+    // URL Schemes
+    NSArray *bundleURLTypes = [infoDictionary objectForKey:@"CFBundleURLTypes"];
+    if ([bundleURLTypes isKindOfClass:[NSArray class]]) {
+        if (bundleURLTypes.firstObject && [bundleURLTypes.firstObject isKindOfClass:[NSDictionary class]]) {
+            id urlSchemes = [bundleURLTypes.firstObject objectForKey:@"CFBundleURLSchemes"];
+            if ([urlSchemes isKindOfClass:[NSArray class]]) {
+                self.urlSchemes = urlSchemes;
             }
-            
-            // Queries Schemes
-            id queriesSchemes = [infoDictionary objectForKey:@"LSApplicationQueriesSchemes"];
-            if ([queriesSchemes isKindOfClass:[NSArray class]]) {
-                self.queriesSchemes = queriesSchemes;
-            }
-            
-            // Activity Types
-            id activityTypes = [infoDictionary objectForKey:@"NSUserActivityTypes"];
-            if ([activityTypes isKindOfClass:[NSArray class]]) {
-                self.activityTypes = activityTypes;
-            }
-            
-            // Background Modes
-            id backgroundModes = [infoDictionary objectForKey:@"UIBackgroundModes"];
-            if ([backgroundModes isKindOfClass:[NSArray class]]) {
-                self.backgroundModes = backgroundModes;
-            }
-            
-            // Versions
-            self.minimumOSVersion = [infoDictionary objectForKey:@"MinimumOSVersion"];
-            self.internalVersion = [infoDictionary objectForKey:@"CFBundleVersion"];
-            self.platformVersion = [infoDictionary objectForKey:@"DTPlatformVersion"];
         }
-    });
+    }
+
+    // Queries Schemes
+    id queriesSchemes = [infoDictionary objectForKey:@"LSApplicationQueriesSchemes"];
+    if ([queriesSchemes isKindOfClass:[NSArray class]]) {
+        self.queriesSchemes = queriesSchemes;
+    }
+
+    // Activity Types
+    id activityTypes = [infoDictionary objectForKey:@"NSUserActivityTypes"];
+    if ([activityTypes isKindOfClass:[NSArray class]]) {
+        self.activityTypes = activityTypes;
+    }
+
+    // Background Modes
+    id backgroundModes = [infoDictionary objectForKey:@"UIBackgroundModes"];
+    if ([backgroundModes isKindOfClass:[NSArray class]]) {
+        self.backgroundModes = backgroundModes;
+    }
+
+    // Versions
+    self.minimumOSVersion = [infoDictionary objectForKey:@"MinimumOSVersion"];
+    self.internalVersion = [infoDictionary objectForKey:@"CFBundleVersion"];
+    self.platformVersion = [infoDictionary objectForKey:@"DTPlatformVersion"];
 }
 
 - (NSString *)name {
@@ -184,6 +189,14 @@
 #pragma mark - Install Type
 
 - (ADAppInstallType)installType {
+    if (!self.installTypeResolved) {
+        self.cachedInstallType = [self computeInstallType];
+        self.installTypeResolved = YES;
+    }
+    return self.cachedInstallType;
+}
+
+- (ADAppInstallType)computeInstallType {
     NSString *path = self.bundleURL.path.length ? self.bundleURL.path : @"";
     if (!path.length && [self.appProxy respondsToSelector:@selector(bundleURL)]) {
         NSURL *proxyURL = [self.appProxy performSelector:@selector(bundleURL)];
@@ -196,6 +209,9 @@
     // jbroot 内的 Applications 归为「系统」类：Sileo/Zebra 装的 deb 由包管理器管理，
     // 插件不提供删除，也不提供降级。
     if ([path hasPrefix:@"/System/"]) return ADAppInstallTypeSystem;
+    // 固件自带的用户应用都在 /Applications（备忘录、快捷指令、设置…），
+    // 它们没有 iTunesMetadata、也可能没收据，不先拦住会被下面判成巨魔，卸载按钮就不灰了
+    if ([path hasPrefix:@"/Applications/"]) return ADAppInstallTypeSystem;
     // 兜底：不依赖 jbrootPaths 探测，直接认路径特征 —— 任何 ".jbroot-8 位以上HEX" 段
     // 后面跟 /Applications/ 的，都是 RootHide 的受管应用
     NSRange jb = [path rangeOfString:@".jbroot-"];
@@ -235,8 +251,16 @@
 
     // 巨魔 / 侧载先判：这类包里往往留着原包的 iTunesMetadata.plist（decrypted IPA 直接搬过来的），
     // 只看收据和 metadata 会把它们误判成 App Store，于是给出降级入口、点下去必然被商店拒。
-    // 特征：TrollStore 重签过，没有 App Store 的 _CodeSignature，也没有开发者描述文件。
+    // 特征（按可靠度排序）：
+    //   1) TrollStore 的标记文件 _TrollStore 在 .app 的上一级目录（bundle 容器目录）：
+    //      /private/var/containers/Bundle/Application/<UUID>/_TrollStore
+    //      UUID 每个 app 不同，动态取 .app 的父目录，不写死
+    //   2) 重签过：没有 App Store 的 _CodeSignature，也没有开发者描述文件
     if (path.length) {
+        NSString *containerPath = [path stringByDeletingLastPathComponent];
+        BOOL hasTrollStoreMark = containerPath.length && [manager fileExistsAtPath:[containerPath stringByAppendingPathComponent:@"_TrollStore"]];
+        if (hasTrollStoreMark) return ADAppInstallTypeTrollStore;
+
         BOOL hasCodeSignature = [manager fileExistsAtPath:[path stringByAppendingPathComponent:@"_CodeSignature/CodeResources"]];
         BOOL hasProvision = [manager fileExistsAtPath:[path stringByAppendingPathComponent:@"embedded.mobileprovision"]];
         if (!hasCodeSignature && !hasProvision) {
@@ -244,12 +268,15 @@
         }
     }
 
-    // App Store 应用判定：收据 / iTunesMetadata / isAppStoreVendable 任一命中即可
+    // App Store 应用判定：收据是硬证据；iTunesMetadata 单独不算数
+    // （TrollStore 装的解密 IPA 里经常留着原包的 iTunesMetadata.plist，
+    //   只看它会把巨魔应用误判成 App Store，降级入口就不该亮）
     NSString *receipt = [path stringByAppendingPathComponent:@"_MASReceipt/receipt"];
     if (path.length && [manager fileExistsAtPath:receipt]) return ADAppInstallTypeAppStore;
 
     NSString *metadata = [path stringByAppendingPathComponent:@"iTunesMetadata.plist"];
-    if (path.length && [manager fileExistsAtPath:metadata]) return ADAppInstallTypeAppStore;
+    BOOL hasMetadata = path.length && [manager fileExistsAtPath:metadata];
+    if (hasMetadata && self.appStoreVendable) return ADAppInstallTypeAppStore;
 
     if (self.appStoreVendable) return ADAppInstallTypeAppStore;
 
@@ -259,10 +286,66 @@
 
 - (BOOL)isRemovable {
     // 仅 App Store 与巨魔/侧载应用可删；
-    // 系统应用、jbroot 里的越狱商店 deb 应用（由 Sileo/Zebra 管理）一律不可删。
+    // 系统应用（含 /Applications 下的固件应用）、jbroot 里的越狱商店 deb 应用（由 Sileo/Zebra 管理）一律不可删。
     if (self.installType == ADAppInstallTypeSystem) return NO;
     if (self.installType == ADAppInstallTypeAppStore) return YES;
     if (self.installType == ADAppInstallTypeTrollStore) return YES;
+    return NO;
+}
+
+/// 卸载按钮的说明文字：越狱 deb 应用要跟系统应用区分开
+- (NSString *)uninstallDetailText {
+    if (self.isRemovable) return @"含数据";
+    if (self.isJailbreakApp) return @"越狱应用";
+    return @"系统应用";
+}
+
+/// 是否 jbroot 里由包管理器（Sileo/Zebra）安装的 deb 应用
+- (BOOL)isJailbreakApp {
+    NSString *path = self.bundleURL.path.length ? self.bundleURL.path : @"";
+    if (!path.length && [self.appProxy respondsToSelector:@selector(bundleURL)]) {
+        NSURL *proxyURL = [self.appProxy performSelector:@selector(bundleURL)];
+        if ([proxyURL isKindOfClass:[NSURL class]]) path = proxyURL.path ?: @"";
+    }
+    if (!path.length) return NO;
+
+    if ([path rangeOfString:@"/var/jb/Applications/"].location != NSNotFound) return YES;
+    // /private/var/containers/Bundle/Application/.jbroot-XXXX/Applications/...
+    NSRange jb = [path rangeOfString:@".jbroot-"];
+    if (jb.location != NSNotFound) {
+        NSRange apps = [path rangeOfString:@"/Applications/" options:0 range:NSMakeRange(jb.location, path.length - jb.location)];
+        if (apps.location != NSNotFound) return YES;
+    }
+    for (NSString *root in [ADHelper jbrootPaths]) {
+        if ([path hasPrefix:[root stringByAppendingPathComponent:@"/Applications/"]]) return YES;
+    }
+    return NO;
+}
+
+- (BOOL)isDowngradeable {
+    // 降级只对 App Store 安装的第三方应用开放：
+    //   · 系统自带 / 苹果官方应用（即使从商店装过）→ 不给降级
+    //   · TrollStore / 侧载 → 不给降级
+    if (self.installType != ADAppInstallTypeAppStore) return NO;
+    if ([self isAppleBundledApp]) return NO;
+    return YES;
+}
+
+/// 苹果官方应用判定：bundle 在固件自带的 Applications/CoreServices，或 bundleID 前缀是 com.apple.
+- (BOOL)isAppleBundledApp {
+    NSString *identifier = self.bundleIdentifier ?: @"";
+    if ([identifier hasPrefix:@"com.apple."]) return YES;
+
+    NSString *path = self.bundleURL.path.length ? self.bundleURL.path : @"";
+    if (!path.length && [self.appProxy respondsToSelector:@selector(bundleURL)]) {
+        NSURL *proxyURL = [self.appProxy performSelector:@selector(bundleURL)];
+        if ([proxyURL isKindOfClass:[NSURL class]]) path = proxyURL.path ?: @"";
+    }
+    if ([path hasPrefix:@"/System/"] ||
+        [path hasPrefix:@"/Applications/"] ||
+        [path hasPrefix:@"/System/Library/"] ||
+        [path hasPrefix:@"/System/Library/CoreServices/"]) return YES;
+
     return NO;
 }
 
@@ -312,29 +395,9 @@
     return @"0";
 }
 
-- (NSString *)purchaseAccount {
-    if (!self.bundleURL.path.length) return nil;
-    NSString *path = [self.bundleURL.path stringByAppendingPathComponent:@"iTunesMetadata.plist"];
-    NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:path];
-    if (![metadata isKindOfClass:[NSDictionary class]]) return nil;
-    id info = metadata[@"com.apple.iTunesStore.downloadInfo"];
-    id accountInfo = [info isKindOfClass:[NSDictionary class]] ? info[@"accountInfo"] : nil;
-    id appleID = [accountInfo isKindOfClass:[NSDictionary class]] ? accountInfo[@"AppleID"] : nil;
-    return [appleID isKindOfClass:[NSString class]] ? appleID : nil;
-}
-
-+ (NSString *)currentStoreAccount {
-    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.apple.AppStore"];
-    for (NSString *key in @[@"AppleID", @"StoreAccountAppleID"]) {
-        NSString *value = [defaults stringForKey:key];
-        if (value.length) return value;
-    }
-    return nil;
-}
-
 #pragma mark - Uninstall
 
-- (void)uninstallAppKeepingData:(BOOL)keepData completion:(void (^)(BOOL))completion {
+- (void)uninstallApp:(void (^)(BOOL))completion {
     NSString *bundleID = self.bundleIdentifier;
     NSURL *bundleURL = self.bundleURL;
     ADAppInstallType type = self.installType;
@@ -354,50 +417,21 @@
             SEL uninstallSel = @selector(uninstallApplication:withOptions:);
             BOOL supportsUninstall = workspace && [workspace respondsToSelector:uninstallSel];
 
-            if (keepData) {
-                if (type == ADAppInstallTypeAppStore) {
-                    // App Store 应用：下架为占位符，数据保留
-                    Class coordinator = NSClassFromString(@"IXAppInstallCoordinator");
-                    SEL demote = NSSelectorFromString(@"demoteAppToPlaceholderWithBundleID:forReason:waitForDeletion:completion:");
-                    if (coordinator && [coordinator respondsToSelector:demote]) {
-                        typedef void (*ADDemoteFn)(id, SEL, NSString *, NSInteger, BOOL, id);
-                        ADDemoteFn function = (ADDemoteFn)[coordinator methodForSelector:demote];
-                        if (function) {
-                            function(coordinator, demote, bundleID, 0, YES, ^(NSError *error) {
-                                NSLog(@"[AppPro] demote finished: %@", error);
-                            });
-                            ok = YES;
-                        }
-                    }
-                } else {
-                    // 巨魔/侧载：bundle 可写，直接移除 .app，数据容器不动
-                    if (bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0) {
-                        ok = [[NSFileManager defaultManager] removeItemAtURL:bundleURL error:NULL];
-                    } else if (supportsUninstall) {
-                        typedef BOOL (*ADUninstallFn)(id, SEL, NSString *, NSDictionary *);
-                        ADUninstallFn function = (ADUninstallFn)[workspace methodForSelector:uninstallSel];
-                        // 部分系统版本支持 KEEP_DATA 选项
-                        NSDictionary *options = @{@"ApplicationType": @"User", @"KeepData": @YES};
-                        if (function) ok = function(workspace, uninstallSel, bundleID, options);
-                    }
+            // 系统卸载，数据容器一并清掉
+            if (supportsUninstall) {
+                // 该方法返回 BOOL，不能用 performSelector（会被当成对象 retain，必崩）
+                typedef BOOL (*ADUninstallFn)(id, SEL, NSString *, NSDictionary *);
+                ADUninstallFn function = (ADUninstallFn)[workspace methodForSelector:uninstallSel];
+                if (function) ok = function(workspace, uninstallSel, bundleID, nil);
+            }
+            // 巨魔应用系统卸载失败时，退回到直接删 bundle + 数据容器
+            if (!ok && type == ADAppInstallTypeTrollStore) {
+                NSFileManager *manager = [NSFileManager defaultManager];
+                if (bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0) {
+                    ok = [manager removeItemAtURL:bundleURL error:NULL];
                 }
-            } else {
-                // 彻底删除：系统卸载，数据容器一并清掉
-                if (supportsUninstall) {
-                    // 该方法返回 BOOL，不能用 performSelector（会被当成对象 retain，必崩）
-                    typedef BOOL (*ADUninstallFn)(id, SEL, NSString *, NSDictionary *);
-                    ADUninstallFn function = (ADUninstallFn)[workspace methodForSelector:uninstallSel];
-                    if (function) ok = function(workspace, uninstallSel, bundleID, nil);
-                }
-                // 巨魔应用系统卸载失败时，退回到直接删 bundle + 数据容器
-                if (!ok && type == ADAppInstallTypeTrollStore) {
-                    NSFileManager *manager = [NSFileManager defaultManager];
-                    if (bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0) {
-                        ok = [manager removeItemAtURL:bundleURL error:NULL];
-                    }
-                    if (ok && self.dataContainerURL.path.length) {
-                        [manager removeItemAtURL:self.dataContainerURL error:NULL];
-                    }
+                if (ok && self.dataContainerURL.path.length) {
+                    [manager removeItemAtURL:self.dataContainerURL error:NULL];
                 }
             }
         } @catch (NSException *exception) {
@@ -486,9 +520,10 @@
 }
 
 - (void)setAppBadgeCount:(NSInteger)badgeCount {
+    if (badgeCount < 0) badgeCount = 0;
     if ([self.sbApplication respondsToSelector:@selector(setBadgeValue:)]) {
         [self.sbApplication setBadgeValue:[NSNumber numberWithInteger:badgeCount]];
-    } else {
+    } else if ([self.sbApplication respondsToSelector:@selector(setBadgeNumberOrString:)]) {
         [self.sbApplication setBadgeNumberOrString:[NSNumber numberWithInteger:badgeCount]];
     }
 }
@@ -496,7 +531,7 @@
 #pragma mark - Permissions
 
 - (NSArray <NSDictionary *> *)getPermissions {
-    CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, (CFURLRef)self.appProxy.bundleURL);
+    CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, (__bridge CFURLRef)self.appProxy.bundleURL);
     if (bundle) {
         NSArray *information = TCCAccessCopyInformationForBundle(bundle);
         CFRelease(bundle);
@@ -505,25 +540,72 @@
     return nil;
 }
 
-- (void)resetAllAppPermissions {
+- (NSInteger)resetAllAppPermissions {
     SBSApplicationTerminationAssertionRef assertion = SBSApplicationTerminationAssertionCreateWithError(NULL, self.bundleIdentifier, 1, NULL);
-    
-    [self _resetAllAppPermissions];
-    
+
+    NSInteger failures = [self _resetAllAppPermissions];
+
     if (assertion) {
         SBSApplicationTerminationAssertionInvalidate(assertion);
     }
+    return failures;
 }
 
-- (void)_resetAllAppPermissions {
-    CFBundleRef bundle = CFBundleCreate(kCFAllocatorDefault, (CFURLRef)self.appProxy.bundleURL);
-    if (bundle) {
-        TCCAccessResetForBundle(kTCCServiceAll, bundle);
-        CFRelease(bundle);
+/// 逐个服务重置：iOS 16 上 kTCCServiceAll 不一定被 tccd 接受，逐个服务最稳。
+/// 返回失败项数；-1 表示 bundle 构造失败。
+- (NSInteger)_resetAllAppPermissions {
+    NSURL *bundleURL = self.appProxy.bundleURL ?: self.bundleURL;
+    CFBundleRef bundle = bundleURL ? CFBundleCreate(kCFAllocatorDefault, (__bridge CFURLRef)bundleURL) : NULL;
+    if (!bundle) {
+        NSLog(@"[AppPro] 重置权限失败：拿不到 %@ 的 bundle", self.bundleIdentifier);
+        return -1;
     }
-    
-    // Reset location permission
+
+    // 1) 已授予过的服务：从 TCC 里读出来
+    NSMutableOrderedSet<NSString *> *services = [NSMutableOrderedSet orderedSet];
+    NSArray<NSDictionary *> *information = TCCAccessCopyInformationForBundle(bundle);
+    for (NSDictionary *permission in information) {
+        for (id value in permission.allValues) {
+            if ([value isKindOfClass:[NSString class]] && [value hasPrefix:@"kTCCService"]) {
+                [services addObject:value];
+            }
+        }
+    }
+
+    // 2) 常用服务兜底：没读过权限、或 App 只被系统记了部分服务时也能清干净
+    NSArray<NSString *> *common = @[
+        @"kTCCServiceCamera", @"kTCCServiceMicrophone", @"kTCCServicePhotos",
+        @"kTCCServicePhotosAdd", @"kTCCServiceAddressBook", @"kTCCServiceCalendar",
+        @"kTCCServiceReminders", @"kTCCServiceLocation", @"kTCCServiceBluetoothAlways",
+        @"kTCCServiceBluetoothPeripheral", @"kTCCServiceMotion", @"kTCCServiceMediaLibrary",
+        @"kTCCServiceSpeechRecognition", @"kTCCServiceUserTracking", @"kTCCServiceHealth",
+        @"kTCCServiceSiri", @"kTCCServiceFaceID", @"kTCCServiceFocusStatus",
+        @"kTCCServiceNearbyInteraction", @"kTCCServicePasteboard",
+    ];
+    for (NSString *service in common) {
+        if (![services containsObject:service]) [services addObject:service];
+    }
+
+    NSInteger failed = 0;
+    for (NSString *service in services) {
+        int result = TCCAccessResetForBundle(service, bundle);
+        if (result != 0) {
+            failed++;
+            NSLog(@"[AppPro] TCC reset 失败 %@ -> %d", service, result);
+        }
+    }
+    // 再补一次全量重置，覆盖列表外的服务
+    int allResult = TCCAccessResetForBundle(kTCCServiceAll, bundle);
+    if (allResult != 0) {
+        NSLog(@"[AppPro] TCC reset 全部失败 -> %d（已逐项失败 %td 项）", allResult, failed);
+    }
+
+    CFRelease(bundle);
+
+    // 定位权限不在 TCC 的服务表里，单独清
     [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusNotDetermined forBundleIdentifier:self.bundleIdentifier];
+
+    return failed;
 }
 
 #pragma mark - Reset App
@@ -598,10 +680,8 @@
             [[NSFileManager defaultManager] createDirectoryAtURL:[[self appLibraryDirectoryURL] URLByAppendingPathComponent:@"Preferences" isDirectory:YES] withIntermediateDirectories:YES attributes:nil error:NULL];
         }
         
-        // Reset all permissions
-        if (self.appStoreVendable) {
-            [self _resetAllAppPermissions];
-        }
+        // 清完数据把权限也复位，保证"下次打开像第一次"
+        [self _resetAllAppPermissions];
 
         if (assertion) {
             SBSApplicationTerminationAssertionInvalidate(assertion);
@@ -613,7 +693,6 @@
     });
 }
 
-#pragma mark - Offload App
 
 @end
 

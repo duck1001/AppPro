@@ -36,12 +36,7 @@
 
 + (NSString *)bundleVersionString {
     NSDictionary *info = [[NSBundle bundleForClass:[self class]] infoDictionary];
-    NSString *shortVersion = info[@"CFBundleShortVersionString"] ?: @"0.0.1-2";
-    NSString *build = info[@"CFBundleVersion"];
-    if (build.length && ![build isEqualToString:shortVersion]) {
-        return shortVersion;
-    }
-    return shortVersion;
+    return info[@"CFBundleShortVersionString"] ?: @"0.0.1";
 }
 
 - (void)viewDidLoad {
@@ -73,7 +68,7 @@
     switch (section) {
         case 0: return 1;   // 头部
         case 1: return 4;   // 激活方式 / 长按菜单子项
-        case 2: return 1;   // 接口与卸载
+        case 2: return 2;   // 接口 / 文件管理器
         case 3: return 1;   // 外观
         case 4: return 1;   // 使用说明
         case 5: return 2;   // 关于
@@ -110,10 +105,17 @@
         if (!cell) {
             cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"BehaviorCellIdentifier"];
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
         }
-        cell.textLabel.text = @"接口与卸载";
-        [self applySymbol:@"network" toCell:cell];
-        cell.detailTextLabel.text = nil;
+        if (indexPath.row == 0) {
+            cell.textLabel.text = @"降级接口";
+            [self applySymbol:@"network" toCell:cell];
+            cell.detailTextLabel.text = nil;
+        } else {
+            cell.textLabel.text = @"文件管理器";
+            [self applySymbol:@"folder.fill" toCell:cell];
+            cell.detailTextLabel.text = [ADSettings titleForFileManager:[ADSettings fileManager]];
+        }
         return cell;
     } else if (indexPath.section == 3) {
         UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"AppearanceCellIdentifier"];
@@ -150,9 +152,13 @@
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.accessoryType = UITableViewCellAccessoryNone;
         } else {
+            // 复用同一个 cell：作者行的蓝色和可点状态必须在这里还原
             cell.textLabel.text = @"版本";
             [self applySymbol:@"number.circle.fill" toCell:cell];
             cell.detailTextLabel.text = [[self class] bundleVersionString];
+            cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+            cell.selectionStyle = UITableViewCellSelectionStyleNone;
+            cell.accessoryType = UITableViewCellAccessoryNone;
         }
         return cell;
     }
@@ -162,7 +168,7 @@
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     switch (section) {
         case 1: return @"激活方式";
-        case 2: return @"接口与卸载";
+        case 2: return @"接口与文件";
         case 5: return @"关于";
         default: return nil;
     }
@@ -192,7 +198,23 @@
     }
 
     if (indexPath.section == 2) {
-        [self.navigationController pushViewController:[[ADStoreSettingsViewController alloc] init] animated:YES];
+        if (indexPath.row == 0) {
+            [self.navigationController pushViewController:[[ADStoreSettingsViewController alloc] init] animated:YES];
+            return;
+        }
+        UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+        ADSelectListTableViewController *listController =
+            [[ADSelectListTableViewController alloc] initWithStyle:UITableViewStyleGrouped
+                                                             title:@"文件管理器"
+                                                             items:[ADSettings fileManagerTitles]
+                                                            values:[ADSettings fileManagerValues]
+                                                      currentValue:[NSString stringWithFormat:@"%td", (NSInteger)[ADSettings fileManager]]
+                                                   popViewOnSelect:YES
+                                                       changeBlock:^(NSString *value) {
+            [ADSettings setFileManager:(ADFileManagerKind)[value integerValue]];
+            cell.detailTextLabel.text = [ADSettings titleForFileManager:[ADSettings fileManager]];
+        }];
+        [self.navigationController pushViewController:listController animated:YES];
         return;
     }
 
@@ -241,7 +263,7 @@
 · 清除数据：清理应用数据文件\n\
 · 重置权限：恢复应用为首次打开状态，下次打开需重新授权。\n\
 · 降级：降级 App 版本。\n\
-· 卸载：按设置的卸载方式删除应用\n\
+· 卸载：彻底删除应用及其数据\n\
 \n\
 更多信息：查看应用详细信息、权限、协议等，点击可复制。";
 }

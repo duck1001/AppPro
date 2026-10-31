@@ -50,8 +50,9 @@
 // 现在统一走 ThinMaterial，跟浅色一个厚度，透一点点但文字仍然压得住。
 - (UIBlurEffectStyle)blurEffectStyle {
     if (@available(iOS 13.0, *)) {
-        return self.isDarkStyle ? UIBlurEffectStyleSystemThinMaterialDark
-                                : UIBlurEffectStyleSystemThinMaterialLight;
+        // 再透一档：UltraThin，桌面底图能透出来
+        return self.isDarkStyle ? UIBlurEffectStyleSystemUltraThinMaterialDark
+                                : UIBlurEffectStyleSystemUltraThinMaterialLight;
     }
     return self.isDarkStyle ? UIBlurEffectStyleDark : UIBlurEffectStyleLight;
 }

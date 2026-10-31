@@ -2,18 +2,11 @@
 //  ADStoreSettingsViewController.m
 //  App Pro
 //
-//  接口与卸载：一个页面集中显示、点行切换，不进二级列表
+//  版本列表接口 + 安装包文件接口
 //
 
 #import <UIKit/UIKit.h>
 #import "ADSettings.h"
-
-#ifndef kStoreSource
-#define kStoreSource @"ADStoreSource"
-#endif
-#ifndef kUninstallKeepData
-#define kUninstallKeepData @"ADUninstallKeepData"
-#endif
 
 @interface ADStoreSettingsViewController : UITableViewController
 @end
@@ -22,7 +15,7 @@
 
 - (instancetype)init {
     if (self = [super initWithStyle:UITableViewStyleInsetGrouped]) {
-        self.title = @"接口与卸载";
+        self.title = @"降级接口";
     }
     return self;
 }
@@ -33,26 +26,35 @@
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
 }
 
-- (void)dismissSelf {
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
+#pragma mark - 表格
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return 2;
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
-    return section == 0 ? 3 : 2;
+    return section == 0 ? 3 : 1;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
-    return section == 0 ? @"降级接口（拉取历史版本，失败自动换下一个）" : @"卸载方式";
+    return section == 0 ? @"版本列表接口（失败自动换下一个）" : @"安装包文件接口";
+}
+
+- (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
+    if (section != 1) return nil;
+    return @"降级时按这里的地址下载 .ipa 再覆盖安装。支持占位符：{trackId} {externalId} {bundleId} {version}；留空则使用版本接口返回的 download_url 字段。";
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"OptionCell"];
-    if (!cell) cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"OptionCell"];
+    if (!cell) {
+        cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:@"OptionCell"];
+        cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
+        cell.detailTextLabel.textColor = [UIColor secondaryLabelColor];
+        cell.detailTextLabel.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    }
     cell.accessoryView = nil;
+    cell.accessoryType = UITableViewCellAccessoryNone;
     cell.textLabel.font = [UIFont systemFontOfSize:15];
 
     if (indexPath.section == 0) {
@@ -60,26 +62,56 @@
         cell.textLabel.text = names[indexPath.row];
         cell.accessoryType = ([ADSettings storeSource] == indexPath.row)
             ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
-    } else {
-        BOOL keep = [ADSettings uninstallKeepData];
-        NSArray *names = @[@"彻底删除（应用 + 数据）", @"保留数据（仅删除应用）"];
-        cell.textLabel.text = names[indexPath.row];
-        NSInteger selected = keep ? 1 : 0;
-        cell.accessoryType = (selected == indexPath.row)
-            ? UITableViewCellAccessoryCheckmark : UITableViewCellAccessoryNone;
+        cell.detailTextLabel.text = nil;
+        return cell;
     }
+
+    NSString *template = [ADSettings ipaDownloadTemplate];
+    cell.textLabel.text = @"文件接口";
+    cell.detailTextLabel.text = template.length ? template : @"未配置";
+    cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }
 
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
+
     if (indexPath.section == 0) {
         [ADSettings setStoreSource:(NSInteger)indexPath.row];
-    } else {
-        [ADSettings setUninstallKeepData:(indexPath.row == 1)];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
+        [self.tableView reloadData];
+        return;
     }
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"com.milkway.apppro.sourcechanged" object:nil];
-    [self.tableView reloadData];
+
+    [self editDownloadTemplate];
+}
+
+#pragma mark - 文件接口
+
+- (void)editDownloadTemplate {
+    NSString *current = [ADSettings ipaDownloadTemplate];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"安装包文件接口"
+                                                                   message:@"例如 https://host/ipa/{trackId}/{externalId}.ipa"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *textField) {
+        textField.text = current;
+        textField.placeholder = @"https://host/ipa/{trackId}/{externalId}.ipa";
+        textField.autocapitalizationType = UITextAutocapitalizationTypeNone;
+        textField.autocorrectionType = UITextAutocorrectionTypeNo;
+        textField.keyboardType = UIKeyboardTypeURL;
+        textField.clearButtonMode = UITextFieldViewModeWhileEditing;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"清空" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *action) {
+        [ADSettings setIPADownloadTemplate:@""];
+        [self.tableView reloadData];
+    }]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        UITextField *field = alert.textFields.firstObject;
+        [ADSettings setIPADownloadTemplate:field.text];
+        [self.tableView reloadData];
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 @end

@@ -35,6 +35,6 @@ static void initializeFunctions() {
     if (handle) {
         TCCAccessResetForBundle_Ptr = dlsym(handle, "TCCAccessResetForBundle");
         TCCAccessCopyInformationForBundle_Ptr = dlsym(handle, "TCCAccessCopyInformationForBundle");
-        dlclose(handle);
+        // 不 dlclose：dlsym 拿到的指针属于这个 handle，关掉就变成悬空指针
     }
 }

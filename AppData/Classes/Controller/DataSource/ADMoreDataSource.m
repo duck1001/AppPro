@@ -68,7 +68,7 @@
         [ADAppearance applyStylesToCell:cell];
         if (indexPath.row == 0) {
             cell.textLabel.text = @"内部版本号";
-            cell.detailTextLabel.text = [NSString stringWithFormat:@"%@",self.appData.internalVersion];
+            cell.detailTextLabel.text = self.appData.internalVersion.length ? self.appData.internalVersion : @"—";
         } else if (indexPath.row == 1) {
             cell.textLabel.text = @"最低系统要求";
             NSString *minimum = [self.appData.minimumOSVersion isKindOfClass:[NSString class]] ? self.appData.minimumOSVersion : nil;
@@ -138,9 +138,10 @@
 
     if (indexPath.section == 5) {
         NSString *entitlementIdentifier = [self.appData.entitlementsIdentifiers objectAtIndex:indexPath.row];
-        NSString *detailText = [NSString stringWithFormat:@"%@",[self.appData.entitlements objectForKey:entitlementIdentifier]];
+        id entitlementValue = [self.appData.entitlements objectForKey:entitlementIdentifier];
+        NSString *detailText = entitlementValue ? [NSString stringWithFormat:@"%@", entitlementValue] : @"";
         
-        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:entitlementIdentifier message:detailText preferredStyle:IS_IPAD ? UIAlertControllerStyleAlert : UIAlertControllerStyleActionSheet];
+        UIAlertController *alertController = [UIAlertController alertControllerWithTitle:entitlementIdentifier message:detailText preferredStyle:UIAlertControllerStyleAlert];
         [alertController addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
         [alertController addAction:[UIAlertAction actionWithTitle:@"复制" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
             if (detailText) [[UIPasteboard generalPasteboard] setString:detailText];
@@ -159,6 +160,8 @@
         ADExpandableSectionHeaderView *header = [tableView dequeueReusableHeaderFooterViewWithIdentifier:ADExpandableSectionHeaderView.reuseIdentifier];
         header.section = section;
         header.delegate = self;
+        // header 会被复用：箭头状态必须按当前展开的段落还原
+        header.isExpanded = (self.expandedSection == section);
         if (section == 1) {
             header.titleLabel.text = [NSString stringWithFormat:@"URL 协议 (%td)",self.appData.urlSchemes.count];
         } else if (section == 2) {
@@ -234,11 +237,10 @@
         NSMutableArray *actions = [NSMutableArray new];
         [actions addObject:[UIAction actionWithTitle:@"复制" image:nil identifier:@"copy-action" handler:^(__kindof UIAction * _Nonnull action) {
             UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
-            if (indexPath.section == 1) {
-                if (cell.detailTextLabel.text) [[UIPasteboard generalPasteboard] setString:cell.detailTextLabel.text];
-            } else {
-                if (cell.textLabel.text) [[UIPasteboard generalPasteboard] setString:cell.textLabel.text];
-            }
+            if (!cell) return;
+            // 第 0 段是 Value1 样式，值在右侧 detailTextLabel；其余段的协议/类型都写在 textLabel
+            NSString *text = (indexPath.section == 0) ? cell.detailTextLabel.text : cell.textLabel.text;
+            if (text.length) [[UIPasteboard generalPasteboard] setString:text];
         }]];
         return [UIMenu menuWithTitle:@"" children:actions];
     }];
@@ -249,6 +251,7 @@
 - (UITargetedPreview *)tableView:(UITableView *)tableView previewForHighlightingContextMenuWithConfiguration:(UIContextMenuConfiguration *)configuration API_AVAILABLE(ios(13.0)) {
     NSIndexPath *indexPath = (NSIndexPath *)[configuration identifier];
     UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+    if (!cell) return nil;
     UIPreviewParameters *parameters = [UIPreviewParameters new];
     parameters.backgroundColor = [UIColor clearColor];
     return [[UITargetedPreview alloc] initWithView:cell parameters:parameters];

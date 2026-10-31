@@ -1,5 +1,7 @@
-theos/
-packages/
-obj/
 .DS_Store
-
+*.deb
+.theos/
+packages/
+_
+*.o
+*.d

@@ -19,8 +19,9 @@
 /// 最顶层的可 present 控制器（面板关掉之后也要能弹提示）
 + (UIViewController *)topViewController;
 
-/// RootHide jbroot 实际路径（含 .jbroot-XXXXXXXX 随机段，重启会变），每次调用现扫。
-/// 找不到返回空数组（非 roothide 环境或目录结构变化）。
+/// RootHide jbroot 实际路径（含 .jbroot-XXXXXXXX 随机段，重启会变）。
+/// 先用 dladdr 从插件自身镜像反推，再兜底扫目录 / /var/jb。
++ (NSString *)primaryJBRoot;
 + (NSArray<NSString *> *)jbrootPaths;
 
 + (UIImage *)imageNamed:(NSString *)imageName;
@@ -33,10 +34,10 @@
 + (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger count, NSString *formattedSize))completion;
 
 /// 解包 .ipa 并原地覆盖安装（同一 bundle id，保留数据容器）
-/// 读取 .ipa 里 Payload/*.app/Info.plist（只解出这一个文件，很快）
-+ (NSDictionary *)infoPlistForIPAAtPath:(NSString *)path;
-
 + (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL success, NSString *errorMessage))completion;
+
+/// 直接安装一个已解包的 .app
++ (BOOL)installAppBundleAtPath:(NSString *)appPath error:(NSString **)errorMessage;
 
 + (NSString *)formattedBytes:(unsigned long long)bytes;
 + (unsigned long long)sizeOfDirectory:(NSURL *)url;

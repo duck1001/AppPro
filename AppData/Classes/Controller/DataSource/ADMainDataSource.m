@@ -13,7 +13,39 @@
 #import "ADDowngradeViewController.h"
 #import "ADProgressHUD.h"
 
+typedef NS_ENUM(NSInteger, ADActionKind) {
+    ADActionNone = 0,
+    ADActionClearCaches,
+    ADActionClearData,
+    ADActionResetPermissions,
+    ADActionUninstall,
+    ADActionDowngrade,
+};
+
+@interface ADMainDataSource ()
+@property (nonatomic, assign) ADActionKind runningAction;
+@property (nonatomic, assign) BOOL uninstalling;
+@property (nonatomic, assign) BOOL presentingDowngrade;
+@end
+
 @implementation ADMainDataSource
+
+#pragma mark - 动作锁
+
+/// 同一个面板里同时只允许一个破坏性动作，连点第二下直接丢掉
+- (BOOL)beginAction:(ADActionKind)kind {
+    @synchronized (self) {
+        if (self.runningAction != ADActionNone) return NO;
+        self.runningAction = kind;
+        return YES;
+    }
+}
+
+- (void)endAction:(ADActionKind)kind {
+    @synchronized (self) {
+        if (self.runningAction == kind) self.runningAction = ADActionNone;
+    }
+}
 
 - (instancetype)initWithAppData:(ADAppData *)data dataViewController:(ADDataViewController *)dataViewController {
     if (self = [super init]) {
@@ -96,10 +128,10 @@
                 ADActionsBarView *actionsBar = [[ADActionsBarView alloc] init];
                 actionsBar.translatesAutoresizingMaskIntoConstraints = NO;
                 [cell.contentView addSubview:actionsBar];
-                [actionsBar.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:4].active = YES;
-                [actionsBar.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:6].active = YES;
-                [actionsBar.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-6].active = YES;
-                [actionsBar.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-4].active = YES;
+                [actionsBar.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor constant:10].active = YES;
+                [actionsBar.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:8].active = YES;
+                [actionsBar.trailingAnchor constraintEqualToAnchor:cell.contentView.trailingAnchor constant:-8].active = YES;
+                [actionsBar.bottomAnchor constraintEqualToAnchor:cell.contentView.bottomAnchor constant:-10].active = YES;
 
                 __weak ADActionsBarView *weakActionsBar = actionsBar;
 
@@ -115,6 +147,7 @@
                         textField.text = [NSString stringWithFormat:@"%td",self.appData.appBadgeCount];
                         textField.placeholder = @"角标数字";
                         textField.textAlignment = NSTextAlignmentCenter;
+                        textField.keyboardType = UIKeyboardTypeNumberPad;
                         textField.enabled = NO;
                     }];
                     [alertController addAction:[UIAlertAction actionWithTitle:@"更新" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
@@ -154,6 +187,8 @@
                                  image:[ADHelper actionImage:@"trash.slash" fallback:nil]
                                      handler:^{
                     NSInteger itemIndex = 1;
+                    if (![self beginAction:ADActionClearCaches]) return;
+                    [weakActionsBar setItemEnabled:NO atIndex:itemIndex];
                     [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
                     [weakActionsBar setDetail:@"清除中..." forItemAtIndex:itemIndex];
                     DISPATCH_AFTER(0.5, {
@@ -164,6 +199,8 @@
                             DISPATCH_AFTER(0.5, {
                                 [self.appData getCachesDirectorySizeWithCompletion:^(NSString *formattedSize) {
                                     [weakActionsBar setDetail:formattedSize forItemAtIndex:itemIndex];
+                                    [weakActionsBar setItemEnabled:YES atIndex:itemIndex];
+                                    [self endAction:ADActionClearCaches];
                                 }];
                             });
                         }];
@@ -176,8 +213,14 @@
                                        image:[ADHelper actionImage:@"clear.fill" fallback:nil]
                                      handler:^{
                     if (self.appData.bundleIdentifier.length > 0) {
-                        [self showDestructiveConfirmationAlertWithTitle:@"清除应用数据" message:@"删除 Library / Documents，不影响 App Groups。" confirmTitle:@"清除" confirmHandler:^{
+                        NSString *message = self.appData.installType == ADAppInstallTypeSystem
+                            ? @"这是系统应用：Library / Documents 会被清空，删除后无法恢复。App Groups 不受影响。"
+                            : @"删除 Library / Documents，不影响 App Groups。";
+                        if (self.runningAction != ADActionNone) return;
+                        [self showDestructiveConfirmationAlertWithTitle:@"清除应用数据" message:message confirmTitle:@"清除" confirmHandler:^{
                             NSInteger itemIndex = 2;
+                            if (![self beginAction:ADActionClearData]) return;
+                            [weakActionsBar setItemEnabled:NO atIndex:itemIndex];
                             [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
                             [weakActionsBar setDetail:@"清除中..." forItemAtIndex:itemIndex];
                             DISPATCH_AFTER(0.5, {
@@ -188,6 +231,8 @@
                                     DISPATCH_AFTER(0.5, {
                                         [self.appData getAppUsageDirectorySizeWithCompletion:^(NSString *formattedSize) {
                                             [weakActionsBar setDetail:formattedSize forItemAtIndex:itemIndex];
+                                            [weakActionsBar setItemEnabled:YES atIndex:itemIndex];
+                                            [self endAction:ADActionClearData];
                                         }];
                                     });
                                 }];
@@ -204,10 +249,22 @@
                     if (self.appData.bundleIdentifier.length > 0) {
                         [self showDestructiveConfirmationAlertWithTitle:@"重置权限" message:[self permissionsSummary] confirmTitle:@"重置" confirmHandler:^{
                             NSInteger itemIndex = 3;
-                            [self.appData resetAllAppPermissions];
-                            [weakActionsBar setDetail:@"已重置" forItemAtIndex:itemIndex];
-                            [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeSuccess];
-                            DISPATCH_AFTER(0.5, {
+                            if (![self beginAction:ADActionResetPermissions]) return;
+                            [weakActionsBar setItemEnabled:NO atIndex:itemIndex];
+                            [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
+                            [weakActionsBar setDetail:@"重置中..." forItemAtIndex:itemIndex];
+                            NSInteger failures = [self.appData resetAllAppPermissions];
+                            [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
+                            [weakActionsBar setItemEnabled:YES atIndex:itemIndex];
+                            [self endAction:ADActionResetPermissions];
+                            if (failures < 0) {
+                                [weakActionsBar setDetail:@"失败" forItemAtIndex:itemIndex];
+                                [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeError];
+                                return;
+                            }
+                            [weakActionsBar setDetail:(failures == 0 ? @"已重置" : @"部分失败") forItemAtIndex:itemIndex];
+                            [[UINotificationFeedbackGenerator new] notificationOccurred:(failures == 0 ? UINotificationFeedbackTypeSuccess : UINotificationFeedbackTypeWarning)];
+                            DISPATCH_AFTER(0.6, {
                                [weakActionsBar setDetail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count] forItemAtIndex:itemIndex];
                             });
                         }];
@@ -222,20 +279,18 @@
                     [self presentDowngradeList];
                 }];
 
-                if (self.appData.installType != ADAppInstallTypeAppStore) {
+                if (!self.appData.isDowngradeable) {
                     [actionsBar setItemEnabled:NO atIndex:4];
                     [actionsBar setDetail:@"不可用" forItemAtIndex:4];
                 }
 
-                // 卸载：行为由设置里的「卸载方式」决定，默认彻底删除；系统应用不可删
-                BOOL keepData = [ADSettings uninstallKeepData];
+                // 卸载：只提供彻底删除；系统应用与越狱 deb 应用不可删
                 BOOL removable = self.appData.isRemovable;
                 [actionsBar addItemWithTitle:@"卸载"
-                                      detail:(removable ? (keepData ? @"保留数据" : @"含数据") : @"系统应用")
+                                      detail:self.appData.uninstallDetailText
                                        image:[ADHelper actionImage:@"trash.fill" fallback:nil]
                                      handler:^{
-                    BOOL keep = [ADSettings uninstallKeepData];
-                    [self confirmUninstallKeepingData:keep];
+                    [self confirmUninstall];
                 }];
                 if (!removable) {
                     [actionsBar setItemEnabled:NO atIndex:5];
@@ -308,9 +363,9 @@
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
     if ([self isManageSection:indexPath.section]) {
         if (indexPath.row == 0) {
-            return [ADActionsBarView heightForRows:1] + 8;
+            return [ADActionsBarView heightForRows:1] + 20;
         }
-        return 45;
+        return 50;
     }
     return 50;
 }
@@ -377,37 +432,39 @@
 - (UIContextMenuConfiguration *)tableView:(UITableView *)tableView contextMenuConfigurationForRowAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point  API_AVAILABLE(ios(13.0)) {
     if ([self isManageSection:indexPath.section]) {
         if (indexPath.row != 0) return nil;
+        // 管理区按钮已经在操作栏里，「降级」不再重复出现在长按菜单；
+        // 只有可删除的应用才需要这个菜单（彻底删除＝连同数据一起删）
+        if (!self.appData.isRemovable) return nil;
         return [UIContextMenuConfiguration configurationWithIdentifier:indexPath
-                                                       previewProvider:nil
+                                                       previewProvider:^UIViewController * _Nullable{
+            // 用整行 cell 做预览，跟手指按下的位置对齐，放大过渡更稳、不糊
+            UITableViewCell *cell = [self.dataViewController.tableView cellForRowAtIndexPath:indexPath];
+            if (!cell) return nil;
+            UIViewController *preview = [[UIViewController alloc] init];
+            preview.view.backgroundColor = cell.contentView.backgroundColor ?: [UIColor clearColor];
+            // previewProvider 阶段 view 还没布局，bounds 是 0：先把尺寸定死，快照才有地方放
+            CGSize size = cell.bounds.size;
+            if (size.width < 1 || size.height < 1) size = CGSizeMake(320, 120);
+            preview.preferredContentSize = size;
+            preview.view.frame = CGRectMake(0, 0, size.width, size.height);
+            UIView *snapshot = [cell snapshotViewAfterScreenUpdates:NO];
+            if (snapshot) {
+                snapshot.frame = preview.view.bounds;
+                snapshot.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+                [preview.view addSubview:snapshot];
+            }
+            return preview;
+        }
                                                         actionProvider:^UIMenu * _Nullable(NSArray<UIMenuElement *> * _Nonnull suggestedActions) {
-            NSMutableArray<UIMenuElement *> *actions = [NSMutableArray new];
-
-            // 1) 版本管理
-            UIImage *downgradeIcon = [ADHelper sfSymbol:@"arrow.down.circle" pointSize:20];
-            if (self.appData.installType == ADAppInstallTypeAppStore) {
-                UIAction *versionAction = [UIAction actionWithTitle:@"降级"
-                                                              image:downgradeIcon
-                                                         identifier:nil
-                                                            handler:^(__kindof UIAction * _Nonnull a) {
-                    [self presentDowngradeList];
-                }];
-                [actions addObject:versionAction];
-            }
-
-            // 2) 彻底删除（系统应用不提供）
-            if (self.appData.isRemovable) {
-                UIImage *trashIcon = [ADHelper sfSymbol:@"trash.fill" pointSize:20];
-                UIAction *deleteAction = [UIAction actionWithTitle:@"彻底删除应用"
-                                                             image:trashIcon
-                                                        identifier:nil
-                                                           handler:^(__kindof UIAction * _Nonnull a) {
-                    [self confirmUninstallKeepingData:NO];
-                }];
-                deleteAction.attributes = UIMenuElementAttributesDestructive;
-                [actions addObject:deleteAction];
-            }
-
-            return [UIMenu menuWithTitle:@"管理" children:actions];
+            UIImage *trashIcon = [ADHelper sfSymbol:@"trash.fill" pointSize:20];
+            UIAction *deleteAction = [UIAction actionWithTitle:@"彻底删除应用"
+                                                         image:trashIcon
+                                                    identifier:nil
+                                                       handler:^(__kindof UIAction * _Nonnull a) {
+                [self confirmUninstall];
+            }];
+            deleteAction.attributes = UIMenuElementAttributesDestructive;
+            return [UIMenu menuWithTitle:@"管理" children:@[deleteAction]];
         }];
     }
     if ([self isContainersSection:indexPath.section] || [self isAppGroupsSection:indexPath.section]) {
@@ -445,13 +502,13 @@
 - (UITargetedPreview *)tableView:(UITableView *)tableView previewForHighlightingContextMenuWithConfiguration:(UIContextMenuConfiguration *)configuration API_AVAILABLE(ios(13.0)) {
     NSIndexPath *indexPath = (NSIndexPath *)[configuration identifier];
     UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
+    if (!cell) return nil;
     UIPreviewParameters *parameters = [UIPreviewParameters new];
     parameters.backgroundColor = [UIColor clearColor];
     if ([self isAppGroupsSection:indexPath.section]) {
         return [[UITargetedPreview alloc] initWithView:cell parameters:parameters];
-    } else {
-        return [[UITargetedPreview alloc] initWithView:cell.detailTextLabel parameters:parameters];
     }
+    return [[UITargetedPreview alloc] initWithView:(cell.detailTextLabel ?: cell) parameters:parameters];
 }
 
 - (nullable UITargetedPreview *)tableView:(UITableView *)tableView previewForDismissingContextMenuWithConfiguration:(UIContextMenuConfiguration *)configuration API_AVAILABLE(ios(13.0)) {
@@ -464,6 +521,8 @@
     return [self showConfirmationAlertWithTitle:title message:message confirmTitle:confirmTitle confirmStyle:UIAlertActionStyleDestructive confirmHandler:confirmHandler];
 }
 - (void)showConfirmationAlertWithTitle:(NSString *)title message:(NSString *)message confirmTitle:(NSString *)confirmTitle confirmStyle:(UIAlertActionStyle)style confirmHandler:(void(^)())confirmHandler {
+    // 已经有一层弹窗就别再叠一个：连点会走到这里
+    if (self.dataViewController.presentedViewController) return;
     UIAlertController *alertController = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
     [alertController addAction:[UIAlertAction actionWithTitle:confirmTitle style:style handler:^(UIAlertAction * _Nonnull action) {
         if (confirmHandler) confirmHandler();
@@ -525,14 +584,23 @@
 #pragma mark - 降级
 
 - (void)presentDowngradeList {
-    if (self.appData.installType != ADAppInstallTypeAppStore) {
+    if (!self.appData.isDowngradeable) {
+        NSString *message = @"仅支持 App Store 安装的第三方应用。";
+        if (self.appData.installType == ADAppInstallTypeSystem) message = @"系统应用不提供降级。";
+        else if ([self.appData isAppleBundledApp]) message = @"苹果官方应用不提供降级。";
         [self showConfirmationAlertWithTitle:@"不支持降级"
-                                     message:(self.appData.installType == ADAppInstallTypeSystem ? @"系统应用不提供降级。" : @"仅支持 App Store 安装的应用。")
+                                     message:message
                                 confirmTitle:@"好"
                                confirmStyle:UIAlertActionStyleCancel
                              confirmHandler:nil];
         return;
     }
+
+    // 防重复点击：面板已经在就忽略，动作锁也拦一层
+    if (self.presentingDowngrade) return;
+    if (self.dataViewController.presentedViewController) return;
+    if (![self beginAction:ADActionDowngrade]) return;
+    self.presentingDowngrade = YES;
 
     ADDowngradeViewController *controller = [[ADDowngradeViewController alloc] initWithAppData:self.appData];
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
@@ -543,28 +611,38 @@
         sheet.prefersGrabberVisible = YES;
         sheet.preferredCornerRadius = 22;
     }
-    [self.dataViewController presentViewController:nav animated:YES completion:nil];
+    __weak typeof(self) weakSelf = self;
+    [self.dataViewController presentViewController:nav animated:YES completion:^{
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.presentingDowngrade = NO;
+        [self endAction:ADActionDowngrade];
+    }];
 }
 
 #pragma mark - 清理运行中 App 缓存
 
 #pragma mark - 卸载 / 删除
 
-- (void)confirmUninstallKeepingData:(BOOL)keepData {
+- (void)confirmUninstall {
     NSString *name = self.appData.name ?: @"该应用";
-    NSString *message = keepData ? @"删除应用本体，数据保留。" : @"应用和数据一并删除。";
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"删除「%@」？", name]
-                                                                   message:message
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"是否删除 %@", name]
+                                                                   message:@"应用和数据会一并删除"
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
-        [self performUninstallKeepingData:keepData];
+        [self performUninstall];
     }]];
     [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
     [self.dataViewController presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)performUninstallKeepingData:(BOOL)keepData {
-    [self.appData uninstallAppKeepingData:keepData completion:^(BOOL success) {
+- (void)performUninstall {
+    if (self.uninstalling) return;
+    if (![self beginAction:ADActionUninstall]) return;
+    self.uninstalling = YES;
+    [self.appData uninstallApp:^(BOOL success) {
+        self.uninstalling = NO;
+        [self endAction:ADActionUninstall];
         if (!success) {
             [self showConfirmationAlertWithTitle:@"卸载失败" message:@"系统拒绝，TrollStore 应用请在 TrollStore 内卸载。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
             return;

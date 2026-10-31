@@ -1,60 +1,64 @@
-name: Build
+name: build
 
 on:
   push:
-    branches: [ main ]
+    branches: [main, master]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  build:
-    runs-on: macos-latest
-    name: Build (roothide)
-    env:
-      THEOS_PACKAGE_SCHEME: roothide
+  package:
+    runs-on: macos-14
+    timeout-minutes: 45
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Cache theos toolchain
-        id: theos-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/theos
-          key: theos-${{ runner.os }}-roothide-v3
-
-      - name: Install build deps
+      - name: Install tooling
         run: |
-          brew install ldid xz
-          sudo mkdir -p /usr/local/bin
-          curl -L https://github.com/theos/dm.pl/raw/master/dm.pl -o /usr/local/bin/dm.pl
-          sudo chmod +x /usr/local/bin/dm.pl
-          which ldid
+          brew update -q || true
+          brew install -q ldid xz dpkg || true
+          echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
+          which ldid || true
+          ldid -v | head -2 || true
 
-      - name: Install theos
-        if: steps.theos-cache.outputs.cache-hit != 'true'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Fetch Theos (roothide)
         run: |
-          # roothide 官方 theos（vendor 子模块含 roothide headers/lib/mod）
-          git clone --recursive --depth 1 https://github.com/roothide/theos.git $HOME/theos
-          curl -LO https://github.com/theos/sdks/archive/refs/heads/master.zip
-          unzip -q master.zip -d $HOME/theos/sdks_tmp
-          mv $HOME/theos/sdks_tmp/sdks-master/iPhoneOS14.5.sdk $HOME/theos/sdks/
-          rm -rf master.zip $HOME/theos/sdks_tmp
+          git clone --recursive https://github.com/roothide/theos.git "$HOME/theos"
+          git -C "$HOME/theos" submodule update --init --recursive
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
-      - name: Build package
+      - name: Fetch iOS SDK 16.5
         run: |
-          export THEOS=$HOME/theos
-          make package FINALPACKAGE=1
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/sdks"
+          git -C "$HOME/sdks" sparse-checkout set iPhoneOS16.5.sdk
+          echo "SDKROOT=$HOME/sdks/iPhoneOS16.5.sdk" >> "$GITHUB_ENV"
+          ls "$SDKROOT" | head -5
 
-      - name: Upload deb artifact
+      - name: Show toolchain
+        run: |
+          clang --version | head -2
+          echo "THEOS=$THEOS"
+          echo "SDKROOT=$SDKROOT"
+
+      - name: Build deb
+        run: |
+          make package \
+            FINALPACKAGE=1 \
+            THEOS_PACKAGE_SCHEME=roothide \
+            ARCHS=arm64e \
+            TARGET=iphone:clang:16.5:15.0 \
+            SYSROOT="$SDKROOT" \
+            ISYSROOT="$SDKROOT"
+          ls -lh packages
+
+      - name: Upload deb
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: AppPro-deb-roothide
+          name: AppPro-deb
           path: packages/*.deb
-
-      - name: Release on tag
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: packages/*.deb
+          if-no-files-found: warn

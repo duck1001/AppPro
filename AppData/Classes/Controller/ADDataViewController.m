@@ -19,8 +19,6 @@
 
 @property (nonatomic, strong) UIVisualEffectView *contentView;
 
-@property (nonatomic, strong) ADAppData *appData;
-
 @property (nonatomic, strong) UIImageView *iconImageView;
 @property (nonatomic, strong) UIButton *nameLabel;
 @property (nonatomic, strong) UIButton *nameEditButton;
@@ -33,10 +31,16 @@
 @property (nonatomic, strong) ADMoreDataSource *moreDataSource;
 
 @property (nonatomic, assign) BOOL isCopyingIdentifier;
+/// 防止切页动画期间再次触发，导致两张表状态错乱
+@property (nonatomic, assign) BOOL isSwitchingTableViews;
 /// 已经建好的模糊样式，避免每次布局都重建 UIVisualEffectView 造成闪白
 @property (nonatomic, assign) UIBlurEffectStyle appliedBlurStyle;
 
 @property (nonatomic, strong) UIScreenEdgePanGestureRecognizer *screenEdgeGesture;
+/// 面板可见期间的通配通知观察者（用来感知上滑进多任务）
+@property (nonatomic, strong) id switcherObserver;
+/// 正在关闭，防止重复 dismiss
+@property (nonatomic, assign) BOOL isDismissing;
 
 @end
 
@@ -76,7 +80,11 @@
     if ([iconView respondsToSelector:@selector(_iconImageView)]) {
         _iconImageView = [iconView _iconImageView];
     } else {
-        _iconImageView = object_getIvar(iconView, class_getInstanceVariable(object_getClass(iconView), [@"_iconImageView" UTF8String]));
+        // class_getInstanceVariable 找不到会返回 NULL，object_getIvar 不保证能吃 NULL
+        Ivar iconIvar = class_getInstanceVariable(object_getClass(iconView), [@"_iconImageView" UTF8String]);
+        if (iconIvar) {
+            _iconImageView = object_getIvar(iconView, iconIvar);
+        }
     }
     if (!_iconImageView) {
         for (UIView *subview in iconView.subviews) {
@@ -176,10 +184,17 @@
     if (!rootController) rootController = [ADHelper topViewController];
     NSLog(@"rootController: %@",rootController);
     
-    // 同一次激活可能被手势和快捷方式同时触发，重复 present 会让面板闪一下再回来
+    // 同一次激活可能被手势和快捷方式同时触发，重复 present 会让面板闪一下再回来；
+    // 但如果激活的是另一个 App 的菜单，就得先收起旧面板，否则新 App 的图标会露在面板上
     if ([rootController.presentedViewController isKindOfClass:[ADDataViewController class]]) {
-        NSLog(@"[AppPro] 面板已存在，忽略重复弹出");
-        return;
+        ADDataViewController *existing = (ADDataViewController *)rootController.presentedViewController;
+        NSString *incomingBundleID = [self bundleIdentifierForIconView:iconView];
+        if (incomingBundleID.length && [existing.appData.bundleIdentifier isEqualToString:incomingBundleID]) {
+            NSLog(@"[AppPro] 面板已存在，忽略重复弹出");
+            return;
+        }
+        NSLog(@"[AppPro] 切换到 %@ 的面板，先收起旧面板", incomingBundleID);
+        [existing dismissAppDataControllerAnimated:NO completion:nil];
     }
 
     NSString *bundleID = [self bundleIdentifierForIconView:iconView];
@@ -207,13 +222,17 @@
                 };
                 if (contextMenu) {
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+                        [self hideSourceIcon:iconView];
                         [rootController presentViewController:dataViewController animated:YES completion:nil];
                     });
                 } else {
+                    [self hideSourceIcon:iconView];
                     [rootController presentViewController:dataViewController animated:YES completion:nil];
                 }
             } else {
                 dataViewController.dockDismissed = [self.class dismissFloatingDockIfNeededWithCompletion:nil];
+                // 面板透明，先把来源图标淡出：App 正在启动时图标会浮在面板上
+                [self hideSourceIcon:iconView];
                 [rootController presentViewController:dataViewController animated:YES completion:nil];
             }
         }
@@ -244,6 +263,55 @@
     } else {
         self.screenEdgeGesture.edges = UIRectEdgeLeft;
     }
+
+    // 上滑进多任务 / 切到别的 App 时把面板收起来，别浮在 App 切换器上；
+    // 这里只在面板可见期间监听，离开时移除，避免长期占着 SpringBoard 的通知总线
+}
+
+/// 面板可见期间盯住所有通知：凡是 SpringBoard 的 Switcher 切换（上滑进多任务）就收起面板。
+/// 不写死具体通知名，iOS 各版本叫法不同，但都带 Switcher 字样。
+- (void)startSwitcherObservation {
+    if (self.switcherObserver) return;
+    __weak typeof(self) weakSelf = self;
+    self.switcherObserver = [[NSNotificationCenter defaultCenter] addObserverForName:nil
+                                                                             object:nil
+                                                                              queue:[NSOperationQueue mainQueue]
+                                                                          usingBlock:^(NSNotification *note) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        NSString *name = note.name;
+        if (![name isKindOfClass:[NSString class]]) return;
+        if (![name containsString:@"Switcher"]) return;
+        if (!([name containsString:@"Will"] || [name containsString:@"Begin"] || [name containsString:@"DidAppear"])) return;
+        [self dismissAppDataControllerAnimated:YES completion:nil];
+    }];
+}
+
+- (void)stopSwitcherObservation {
+    if (!self.switcherObserver) return;
+    [[NSNotificationCenter defaultCenter] removeObserver:self.switcherObserver];
+    self.switcherObserver = nil;
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self startSwitcherObservation];
+}
+
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    // 不管是被按钮关掉、被手势关掉还是被系统收走，图标一定要还回去
+    [self.class restoreSourceIcon:self.appData.iconView];
+    [self stopSwitcherObservation];
+}
+
+- (void)frontmostAppChanged:(NSNotification *)notification {
+    if (!self.presentingViewController) return;
+    [self dismissAppDataControllerAnimated:YES completion:nil];
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 - (void)screenEdgeSwiped:(UIScreenEdgePanGestureRecognizer *)screenGesture {
@@ -255,11 +323,76 @@
 }
 
 - (void)dismissAppDataControllerAnimated:(BOOL)animated completion:(void(^)())completion {
+    // 通知和手势可能同时触发，重复 dismiss 会互相打断
+    if (self.isDismissing) return;
+    self.isDismissing = YES;
     if (self.dockDismissed) {
         self.dockDismissed = NO;
         [self.class presentFloatingDockIfNeeded];
     }
+    // 面板收起时把桌面图标还回去
+    [self.class restoreSourceIcon:self.appData.iconView];
     [self dismissViewControllerAnimated:animated completion:completion];
+}
+
+/// 当前被隐藏的来源图标（面板开着时该图标保持不可见）
+static __weak SBIconView *gProHiddenIconView = nil;
+
+/// 淡入淡出设置图标透明度：直接用 alpha 会硬切，动画更顺
++ (void)setIconAlpha:(CGFloat)alpha animated:(BOOL)animated forView:(SBIconView *)iconView {
+    if (!iconView) return;
+
+    // 图标内部会被 SpringBoard 重建（Crossfade / 图标图各一层），只改一层会漏出来，
+    // 所以整块 SBIconView 一起处理，再额外照顾内部的图像视图
+    NSMutableArray<UIView *> *targets = [NSMutableArray arrayWithObject:iconView];
+    @try {
+        if ([iconView respondsToSelector:NSSelectorFromString(@"_iconImageView")]) {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+            id candidate = [iconView performSelector:NSSelectorFromString(@"_iconImageView")];
+#pragma clang diagnostic pop
+            if ([candidate isKindOfClass:[UIView class]]) [targets addObject:candidate];
+        }
+    } @catch (NSException *exception) {
+    }
+
+    void (^apply)(void) = ^{
+        for (UIView *target in targets) target.alpha = alpha;
+    };
+
+    if (!animated) {
+        apply();
+        return;
+    }
+    [UIView animateWithDuration:0.22
+                          delay:0
+                        options:UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction
+                     animations:apply
+                     completion:nil];
+}
+
+/// 面板弹出前调用：先把上一个面板的图标还回去，再淡出当前图标
++ (void)hideSourceIcon:(SBIconView *)iconView {
+    if (gProHiddenIconView && gProHiddenIconView != iconView) {
+        [self setIconAlpha:1.0 animated:YES forView:gProHiddenIconView];
+    }
+    if (!iconView) return;
+    gProHiddenIconView = iconView;
+    [self setIconAlpha:0.0 animated:YES forView:iconView];
+}
+
+/// 面板收起时调用：淡入还原图标
++ (void)restoreSourceIcon:(SBIconView *)iconView {
+    if (iconView) [self setIconAlpha:1.0 animated:YES forView:iconView];
+    if (!gProHiddenIconView || gProHiddenIconView == iconView) gProHiddenIconView = nil;
+}
+
+/// 这个图标当前是否被面板故意隐藏着（用于兜底判断）
++ (BOOL)isIconCurrentlyHidden:(UIView *)view {
+    SBIconView *hidden = gProHiddenIconView;
+    if (!hidden || !view) return NO;
+    if (view == hidden) return YES;
+    return [view isDescendantOfView:hidden];
 }
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
@@ -479,8 +612,12 @@
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)collection {
-    [self.tableView reloadData];
-    [self.moreTableView reloadData];
+    [super traitCollectionDidChange:collection];
+    // 只有外观真的变了才重载，否则正在进行的"清除中…"状态会被重置
+    if (!collection || collection.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
+        [self.tableView reloadData];
+        [self.moreTableView reloadData];
+    }
 }
 
 - (UITableView *)createTableViewWithDataSource:(id)dataSource {
@@ -553,7 +690,7 @@
     }]];
     [alertController addAction:[UIAlertAction actionWithTitle:@"修改" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
         [self.appData setCustomIconName:alertController.textFields.firstObject.text];
-        [self.nameLabel setTitle:self.appData.name forState:UIControlStateNormal];
+        [self.nameLabel setTitle:(self.appData.customIconName ?: self.appData.name) forState:UIControlStateNormal];
         if (self.dockDismissed && IS_IPAD) [self.class presentFloatingDockIfNeeded];
     }]];
     [alertController addAction:[UIAlertAction actionWithTitle:@"恢复默认" style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
@@ -576,6 +713,11 @@
 }
 
 - (void)switchTableViews {
+    if (self.isSwitchingTableViews) return;
+    self.isSwitchingTableViews = YES;
+
+    __weak typeof(self) weakSelf = self;
+
     UITableView *activeTableView = self.tableView.hidden ? self.moreTableView : self.tableView;
     UITableView *inactiveTableView = (activeTableView == self.tableView) ? self.moreTableView : self.tableView;
     BOOL toMoreInfo = (activeTableView == self.tableView);
@@ -626,6 +768,7 @@
         inactiveTableView.alpha = 1.0;
         activeTableView.layer.shouldRasterize = NO;
         inactiveTableView.layer.shouldRasterize = NO;
+        weakSelf.isSwitchingTableViews = NO;
     }];
 
     [animator startAnimation];

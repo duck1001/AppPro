@@ -20,8 +20,7 @@ typedef void(^ADActionBarBlock)(void);
 /// 当前已有几行
 @property (nonatomic, assign, readonly) NSInteger rowsCount;
 
-/// 在本行满了之后开新行
-
+/// 往当前行追加一个按钮
 - (void)addItemWithTitle:(NSString *)title detail:(NSString *)detail image:(UIImage *)image handler:(ADActionBarBlock)handler;
 
 /// 开始新的一行（之后的 item 放到下一行）
@@ -34,7 +33,5 @@ typedef void(^ADActionBarBlock)(void);
 - (void)showLoadingIndicatorForItemAtIndex:(NSInteger)index;
 
 - (void)setItemEnabled:(BOOL)enabled atIndex:(NSInteger)index;
-
-/// 给某个按钮加长按动作（例如长按「版本管理」切换接口）
 
 @end
