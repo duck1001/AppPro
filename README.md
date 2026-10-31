@@ -1,6 +1,6 @@
 # App Pro · 开发说明书
 
-> 包名 `com.milkway.apppro` · 版本 **0.0.41** · 仅支持 iOS 15–16 RootHide 越狱
+> 包名 `com.milkway.apppro` · 版本 **0.0.40** · 仅支持 iOS 15–16 RootHide 越狱
 > 注入 SpringBoard：上滑图标 / 长按图标呼出应用管理面板。
 
 ---
@@ -72,12 +72,12 @@ make package FINALPACKAGE=1 THEOS_PACKAGE_SCHEME=roothide ARCHS=arm64e \
      TARGET=iphone:clang:16.5:15.0
 ```
 
-产物：`packages/com.milkway.apppro_0.0.41_iphoneos-arm64e.deb`
+产物：`packages/com.milkway.apppro_0.0.40_iphoneos-arm64e.deb`
 
 打包源码：
 
 ```bash
-tar -czf AppPro-0.0.41-1-src.tar.gz -C work \
+tar -czf AppPro-0.0.40-1-src.tar.gz -C work \
   --exclude='.theos' --exclude='packages' --exclude='.DS_Store' \
   --exclude='*.o' --exclude='*.d' --exclude='*.deb' AppData
 ```
@@ -178,7 +178,7 @@ SpringBoard 侧收到后同步偏好并转发本地通知。
 
 ## 6. 修复记录
 
-### 0.0.41
+### 0.0.40（本次）
 
 - **面板串台**：上个面板还没收完就弹下一个时，`presentViewController` 会被 UIKit 丢掉，
   屏幕上留下的是上一个 App 的面板。现在先 `dismiss` 旧面板，在 dismissal 的 completion 里再弹新的；
@@ -191,7 +191,7 @@ SpringBoard 侧收到后同步偏好并转发本地通知。
 - **设置精简**：删掉「安装包文件接口」，只留三个版本源；使用说明补上「文件管理器」选项的作用。
 - **版本号 0.0.41**。
 
-### 0.0.40
+### 0.0.39 → 0.0.40 初版
 
 - 修 `ADAppData.m` 的 ARC 桥接错误（`(CFURLRef)` → `__bridge`）。
 - 降级改为接口下发文件（移除本地 IPA 扫描）；操作条 / 快捷菜单 / 安装加防重复点击。

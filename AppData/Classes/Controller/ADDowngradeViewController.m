@@ -47,8 +47,10 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
 
+    // 面板必须是不透明的：半透明会让背后主面板的字透上来
+    self.view.backgroundColor = [UIColor systemBackgroundColor];
     self.tableView.separatorStyle = UITableViewCellSeparatorStyleNone;
-    self.tableView.backgroundColor = [UIColor clearColor];
+    self.tableView.backgroundColor = [UIColor systemBackgroundColor];
     self.tableView.rowHeight = 44;
     self.tableView.contentInset = UIEdgeInsetsMake(10, 0, 74, 0);
     self.tableView.scrollIndicatorInsets = UIEdgeInsetsMake(0, 0, 74, 0);
@@ -132,7 +134,8 @@
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:@"Cell"];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"Cell"];
-        cell.backgroundColor = [UIColor clearColor];
+        cell.backgroundColor = [UIColor systemBackgroundColor];
+        cell.contentView.backgroundColor = [UIColor systemBackgroundColor];
         cell.textLabel.numberOfLines = 1;
     }
     cell.accessoryType = UITableViewCellAccessoryNone;

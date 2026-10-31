@@ -46,6 +46,7 @@
                        bundleIdentifier:(NSString *)expectedBundleID
                          fromContextMenu:(BOOL)contextMenu;
 + (SBIconImageView *)iconImageViewForIconView:(SBIconView *)iconView;
++ (UIViewController *)presentationHostForView:(UIView *)view;
 + (void)presentPanelForIconView:(SBIconView *)iconView
                       imageView:(SBIconImageView *)iconImageView
                        bundleID:(NSString *)bundleID
@@ -167,7 +168,7 @@
     }
 
     SBIconImageView *imageView = [self iconImageViewForIconView:iconView];
-    UIViewController *host = [ADHelper topViewController];
+    UIViewController *host = [self presentationHostForView:iconView];
     UIViewController *presented = host.presentedViewController;
 
     if ([presented isKindOfClass:[ADDataViewController class]]) {
@@ -212,12 +213,25 @@
     return imageView;
 }
 
++ (UIViewController *)presentationHostForView:(UIView *)view {
+    UIWindow *window = view.window;
+    if (!window) window = [UIApplication sharedApplication].keyWindow;
+    UIViewController *host = window.rootViewController;
+    // 跳过普通弹窗，但在已有面板前停下：面板自己不能当宿主，否则会叠出第二层面板
+    while (host.presentedViewController) {
+        UIViewController *next = host.presentedViewController;
+        if ([next isKindOfClass:[ADDataViewController class]]) break;
+        host = next;
+    }
+    return host;
+}
+
 + (void)presentPanelForIconView:(SBIconView *)iconView
                       imageView:(SBIconImageView *)iconImageView
                        bundleID:(NSString *)bundleID
                     contextMenu:(BOOL)contextMenu
                           retry:(NSInteger)retry {
-    UIViewController *rootController = [ADHelper topViewController];
+    UIViewController *rootController = [self presentationHostForView:iconView];
     if (!rootController) return;
 
     // 还有别的弹层（设置弹窗、正在收起的旧面板）：等一拍再来，最多 3 次
@@ -639,6 +653,7 @@ static __weak SBIconView *gProHiddenIconView = nil;
     [super traitCollectionDidChange:collection];
     // 只有外观真的变了才重载，否则正在进行的"清除中…"状态会被重置
     if (!collection || collection.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
+        [self.view setNeedsLayout];
         [self.tableView reloadData];
         [self.moreTableView reloadData];
     }

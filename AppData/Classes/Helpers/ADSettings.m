@@ -46,7 +46,7 @@
         kForceTouchMenuEnabled:     @(NO),
         kShortcutClearCaches:       @(YES),
         kShortcutRootHide:          @(YES),
-        kAppearance:                @(ADAppearanceStyleDark),
+        kAppearance:                @(ADAppearanceStyleAutomatic),
         kStoreSource:               @(0),
         kFileManager:               @(ADFileManagerKindFilza),
     };

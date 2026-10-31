@@ -58,29 +58,24 @@
 }
 
 - (UIColor *)primaryTextColor {
-    return self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
+    // 系统语义色：浅色是黑、深色是白，加粗面板透明也不会让字发灰
+    return [UIColor labelColor];
 }
 
 - (UIColor *)secondaryTextColor {
-    return self.isDarkStyle
-    ? [UIColor colorWithRed:0.922 green:0.922 blue:0.961 alpha:0.6]
-    : [UIColor colorWithRed:0.235294 green:0.235294 blue:0.262745 alpha:0.75];
+    return [UIColor secondaryLabelColor];
 }
 
 - (UIColor *)actionsBarIconTintColor {
-    return self.isDarkStyle
-    ? [UIColor colorWithRed:0.557 green:0.557 blue:0.577 alpha:1.0]
-    : [UIColor colorWithRed:0.235294 green:0.235294 blue:0.262745 alpha:0.70];
+    return [UIColor secondaryLabelColor];
 }
 
 - (UIColor *)tableSeparatorColor {
-    return [UIColor colorWithRed:0.329 green:0.329 blue:0.345 alpha:0.6];
+    return [UIColor separatorColor];
 }
 
 - (UIColor *)tableHeaderTextColor {
-    return self.isDarkStyle
-    ? [UIColor colorWithRed:0.557 green:0.557 blue:0.577 alpha:1.0]
-    : [UIColor colorWithRed:0.39 green:0.39 blue:0.39 alpha:1.0];
+    return [UIColor secondaryLabelColor];
 }
 
 - (UIView *)tableCellSelectedBackgroundView {
