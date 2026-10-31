@@ -58,16 +58,17 @@
 }
 
 - (UIColor *)primaryTextColor {
-    // 系统语义色：浅色是黑、深色是白，加粗面板透明也不会让字发灰
-    return [UIColor labelColor];
+    // 自动外观下：浅色全黑、深色全白
+    return self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
 }
 
 - (UIColor *)secondaryTextColor {
-    return [UIColor secondaryLabelColor];
+    // 按用户要求：不再区分主/次，浅色一律黑、深色一律白
+    return self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
 }
 
 - (UIColor *)actionsBarIconTintColor {
-    return [UIColor secondaryLabelColor];
+    return self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
 }
 
 - (UIColor *)tableSeparatorColor {
@@ -75,7 +76,7 @@
 }
 
 - (UIColor *)tableHeaderTextColor {
-    return [UIColor secondaryLabelColor];
+    return self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
 }
 
 - (UIView *)tableCellSelectedBackgroundView {
