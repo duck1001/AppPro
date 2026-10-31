@@ -362,9 +362,9 @@ static long long ADStoreLongLong(id value) {
     if (![version isKindOfClass:[ADStoreVersion class]]) return nil;
 
     NSString *candidate = nil;
-    NSString *template = [ADSettings ipaDownloadTemplate];
+    NSString *downloadTemplate = [ADSettings ipaDownloadTemplate];
 
-    if (template.length) {
+    if (downloadTemplate.length) {
         // 用户显式配置了文件接口，优先按模板拼
         NSString *bundleToken = bundleID.length
             ? ([bundleID stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: bundleID)
@@ -372,7 +372,7 @@ static long long ADStoreLongLong(id value) {
         NSString *versionToken = version.version.length
             ? ([version.version stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLPathAllowedCharacterSet]] ?: version.version)
             : @"";
-        candidate = template;
+        candidate = downloadTemplate;
         candidate = [candidate stringByReplacingOccurrencesOfString:@"{trackId}" withString:(trackID.length ? trackID : @"0")];
         candidate = [candidate stringByReplacingOccurrencesOfString:@"{externalId}" withString:(version.externalID.length ? version.externalID : @"0")];
         candidate = [candidate stringByReplacingOccurrencesOfString:@"{bundleId}" withString:bundleToken];

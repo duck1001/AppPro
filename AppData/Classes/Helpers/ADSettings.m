@@ -136,8 +136,8 @@
     return [value isKindOfClass:[NSString class]] ? value : @"";
 }
 
-+ (void)setIPADownloadTemplate:(NSString *)template {
-    NSString *value = [template isKindOfClass:[NSString class]] ? [template stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
++ (void)setIPADownloadTemplate:(NSString *)templateString {
+    NSString *value = [templateString isKindOfClass:[NSString class]] ? [templateString stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] : @"";
     [self setObject:(value ?: @"") forKey:kIPADownloadTemplate];
 }
 

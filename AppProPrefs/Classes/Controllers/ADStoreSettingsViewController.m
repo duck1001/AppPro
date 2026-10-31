@@ -66,9 +66,9 @@
         return cell;
     }
 
-    NSString *template = [ADSettings ipaDownloadTemplate];
+    NSString *downloadTemplate = [ADSettings ipaDownloadTemplate];
     cell.textLabel.text = @"文件接口";
-    cell.detailTextLabel.text = template.length ? template : @"未配置";
+    cell.detailTextLabel.text = downloadTemplate.length ? downloadTemplate : @"未配置";
     cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
     return cell;
 }

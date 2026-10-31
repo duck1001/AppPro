@@ -36,7 +36,7 @@ jobs:
           git clone --depth 1 --filter=blob:none --sparse https://github.com/theos/sdks.git "$HOME/sdks"
           git -C "$HOME/sdks" sparse-checkout set iPhoneOS16.5.sdk
           echo "SDKROOT=$HOME/sdks/iPhoneOS16.5.sdk" >> "$GITHUB_ENV"
-          ls "$SDKROOT" | head -5
+          ls "$HOME/sdks/iPhoneOS16.5.sdk" | head -5
 
       - name: Show toolchain
         run: |

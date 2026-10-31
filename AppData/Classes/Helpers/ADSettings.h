@@ -63,7 +63,7 @@ typedef NS_ENUM(NSInteger, ADFileManagerKind) {
 
 #pragma mark - 降级文件接口
 + (NSString *)ipaDownloadTemplate;
-+ (void)setIPADownloadTemplate:(NSString *)template;
++ (void)setIPADownloadTemplate:(NSString *)templateString;
 
 #pragma mark - Activation
 + (BOOL)swipeUpEnabled;
