@@ -82,7 +82,7 @@ AppPro/
 │  │  ├─ Model/
 │  │  │  └─ ADAppData.{h,m}             # 单个 App 的模型：路径/版本/体积/来源/操作
 │  │  ├─ Controller/
-│  │  │  ├─ ADDataViewController.{h,m}  # 面板本体（转场、模糊、图标隐藏、自动收起）
+│  │  │  ├─ ADDataViewController.{h,m}  # 面板本体（转场、模糊、自动收起）
 │  │  │  ├─ ADDowngradeViewController.m # 历史版本 / 降级
 │  │  │  ├─ DataSource/
 │  │  │  │  ├─ ADMainDataSource.m       # 主表格：操作条 + 容器 + App Groups + 更多信息入口
@@ -153,8 +153,9 @@ AppPro/
   `ADDataViewController` 就停下——面板自己不能当宿主，否则会在旧面板上再叠一层。
 - 切换 App 时先 `dismiss` 旧面板，在 **dismissal 的 completion** 里再弹新的；
   直接叠着 present 会被 UIKit 丢掉，屏幕上留下上一个 App 的面板。
-- 面板透明，弹出前把来源图标 `alpha` 淡到 0；`viewDidDisappear` 无条件还原，
-  `SBIconImageView -didMoveToWindow` 里再兜底一次。
+- 面板不隐藏桌面图标（按用户要求移除了整套 alpha 隐藏逻辑），透明效果直接透出桌面。
+- App 启动/退回桌面的过渡动画期间，SpringBoard 会把启动图标贴在所有窗口之上，
+  所以面板会等启动状态结束（最多约 1.5 秒）再弹，避免那个图标压在面板上。
 - 上滑进多任务 / 切 App：监听名字里带 `Switcher` 的 `Will/Begin/DidAppear` 通知，自动收起面板。
 
 ### 3.3 数据模型（ADAppData）
@@ -187,7 +188,6 @@ AppPro/
 | 类 | 方法 | 作用 |
 |---|---|---|
 | `SBIconImageView` | `-initWithFrame:` | 给每个图标图像视图挂常驻上滑手势 |
-| `SBIconImageView` | `-didMoveToWindow` | 图标重建后把误隐藏的 alpha 还原 |
 | `SBApplication` | `-displayName` | 返回自定义名称（改名功能） |
 | `SBIconView` | `-setApplicationShortcutItems:` | 往长按菜单前置 App Pro 快捷项（按 type 去重） |
 | `SBIconView` | `+activateShortcut:withBundleIdentifier:forIconView:` | 分发快捷项动作 |
@@ -474,8 +474,9 @@ App Pro
   也不能拿手指**抬起位置**去 `hitTest`（上滑结束时手指已经在图标外面）。
   正确做法是从手势所属视图往上找 `SBIconView`，或直接用系统给的 `bundleIdentifier`。
 - 面板宿主必须是"面板的 presenting VC"，不能是已经存在的面板本身，否则会叠第二层。
-- 隐藏来源图标要同时处理 `SBIconView` 与其内部 `_iconImageView`，并在
-  `viewDidDisappear` / `didMoveToWindow` 两处兜底还原。
+- 已移除来源图标隐藏：图标视图会被 SpringBoard 复用/重建，任何按"视图对象"记状态的做法都会漏。
+- 面板图标按 bundle id 取（`_applicationIconImageForBundleIdentifier:format:scale:`），
+  不要从 `SBIconView.contentsImage` 抠，那份图可能是上一个 App 残留的。
 
 ### 7.4 数据
 
@@ -522,7 +523,7 @@ log stream --predicate 'eventMessage CONTAINS "[AppPro]"'
 |---|---|
 | 上滑没反应 | 设置里「上滑手势」是否关；`AppPro.plist` 是否只过滤了 `com.apple.springboard`；装完有没有 `killall SpringBoard` |
 | 面板显示上一个 App 的内容 | 宿主解析 / 叠加 present（已在 0.0.40 修，检查是否旧包） |
-| 图标消失不回来 | `viewDidDisappear` 是否走到；`didMoveToWindow` 兜底是否被旧版覆盖 |
+| 面板顶部图标不对 | 走的是 `_applicationIconImageForBundleIdentifier:format:scale:`；取不到才回退图标视图 |
 | 降级提示"商店拒绝" | 当前登录账号是否购买过；`appExtVrsId` 是否被该区下架；看 `[AppPro] 购买回调` |
 | 降级直接装了最新版 | 接口返回的 `external_identifier` 不是数字，`appExtVrsId` 被当 0 |
 | 快捷菜单没有 App Pro | `ForceTouchMenuEnabled` 是否开；`setApplicationShortcutItems:` 是否被别的插件覆盖 |

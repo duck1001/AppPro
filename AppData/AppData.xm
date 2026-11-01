@@ -36,21 +36,6 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
     if (![ADSettings swipeUpEnabled]) return;
     [ADDataViewController presentControllerFromSBIconImageView:self fromContextMenu:NO];
 }
-// 兜底：SpringBoard 重建/复用图标视图后，按当前面板状态重新决定透明度
-- (void)didMoveToWindow {
-    %orig;
-    if (!self.window) return;
-    // 面板没开、图标本身也正常时直接跳过，避免每个图标都去解析 bundle
-    if (self.alpha >= 1.0 && ![ADDataViewController hiddenBundleIdentifier].length) return;
-
-    NSString *bundleID = nil;
-    for (UIView *view = self; view; view = view.superview) {
-        NSString *identifier = [ADDataViewController bundleIdentifierForIconView:view];
-        if (identifier.length) { bundleID = identifier; break; }
-    }
-    [ADDataViewController applyIconVisibilityRulesToView:self bundleIdentifier:bundleID];
-}
-
 %end
 
 #pragma mark - Custom App Icon Name
