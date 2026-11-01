@@ -134,6 +134,23 @@
     return nil;
 }
 
+/// 直接按 bundle id 取系统图标，避开图标视图被复用后拿到旧图的问题
++ (UIImage *)iconImageForBundleIdentifier:(NSString *)bundleID {
+    if (!bundleID.length) return nil;
+    SEL selector = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
+    if (![[UIImage class] respondsToSelector:selector]) return nil;
+    typedef UIImage *(*ADAppIconFn)(id, SEL, NSString *, NSInteger, CGFloat);
+    ADAppIconFn function = (ADAppIconFn)[[UIImage class] methodForSelector:selector];
+    if (!function) return nil;
+    @try {
+        UIImage *image = function([UIImage class], selector, bundleID, 0, [UIScreen mainScreen].scale);
+        if ([image isKindOfClass:[UIImage class]]) return image;
+    } @catch (NSException *exception) {
+        NSLog(@"[AppPro] app icon lookup failed: %@", exception);
+    }
+    return nil;
+}
+
 /// 图标图：contentImage 拿不到就直接渲染图标视图
 + (UIImage *)iconImageForImageView:(UIView *)imageView fallbackView:(UIView *)fallbackView {
     UIImage *image = nil;
@@ -243,7 +260,8 @@
         return;
     }
 
-    UIImage *iconImage = [self iconImageForImageView:iconImageView fallbackView:iconView];
+    UIImage *iconImage = [self iconImageForBundleIdentifier:bundleID];
+    if (!iconImage) iconImage = [self iconImageForImageView:iconImageView fallbackView:iconView];
     ADAppData *appData = [ADAppData appDataForBundleIdentifier:bundleID iconImage:iconImage];
     if (!appData) return;
     appData.iconView = iconView;
@@ -267,17 +285,17 @@
         };
         if (contextMenu) {
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 0.4 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-                [self hideSourceIcon:iconView];
+                [self hideSourceIcon:iconView bundleIdentifier:bundleID];
                 [rootController presentViewController:dataViewController animated:YES completion:nil];
             });
         } else {
-            [self hideSourceIcon:iconView];
+            [self hideSourceIcon:iconView bundleIdentifier:bundleID];
             [rootController presentViewController:dataViewController animated:YES completion:nil];
         }
     } else {
         dataViewController.dockDismissed = [self.class dismissFloatingDockIfNeededWithCompletion:nil];
         // 面板透明，先把来源图标淡出：App 正在启动时图标会浮在面板上
-        [self hideSourceIcon:iconView];
+        [self hideSourceIcon:iconView bundleIdentifier:bundleID];
         [rootController presentViewController:dataViewController animated:YES completion:nil];
     }
 }
@@ -374,10 +392,29 @@
 }
 
 /// 当前被隐藏的来源图标（面板开着时该图标保持不可见）
+static NSString *gProHiddenBundleID = nil;
 static __weak SBIconView *gProHiddenIconView = nil;
 
++ (NSHashTable *)hiddenIconViews {
+    static NSHashTable *table;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        table = [NSHashTable weakObjectsHashTable];
+    });
+    return table;
+}
+
++ (NSString *)hiddenBundleIdentifier {
+    return gProHiddenBundleID;
+}
+
++ (BOOL)isBundleIdentifierHidden:(NSString *)bundleIdentifier {
+    if (!bundleIdentifier.length || !gProHiddenBundleID.length) return NO;
+    return [gProHiddenBundleID isEqualToString:bundleIdentifier];
+}
+
 /// 淡入淡出设置图标透明度：直接用 alpha 会硬切，动画更顺
-+ (void)setIconAlpha:(CGFloat)alpha animated:(BOOL)animated forView:(SBIconView *)iconView {
++ (void)setIconAlpha:(CGFloat)alpha animated:(BOOL)animated forView:(UIView *)iconView {
     if (!iconView) return;
 
     // 图标内部会被 SpringBoard 重建（Crossfade / 图标图各一层），只改一层会漏出来，
@@ -392,6 +429,11 @@ static __weak SBIconView *gProHiddenIconView = nil;
             if ([candidate isKindOfClass:[UIView class]]) [targets addObject:candidate];
         }
     } @catch (NSException *exception) {
+    }
+
+    if (alpha < 0.01) {
+        // 记下来，面板收起时统一还原；SpringBoard 重建出来的新视图也可能被记进来
+        for (UIView *target in targets) [[self hiddenIconViews] addObject:target];
     }
 
     void (^apply)(void) = ^{
@@ -410,27 +452,46 @@ static __weak SBIconView *gProHiddenIconView = nil;
 }
 
 /// 面板弹出前调用：先把上一个面板的图标还回去，再淡出当前图标
-+ (void)hideSourceIcon:(SBIconView *)iconView {
-    if (gProHiddenIconView && gProHiddenIconView != iconView) {
-        [self setIconAlpha:1.0 animated:YES forView:gProHiddenIconView];
++ (void)hideSourceIcon:(SBIconView *)iconView bundleIdentifier:(NSString *)bundleIdentifier {
+    if (gProHiddenBundleID.length) {
+        [self restoreSourceIcon:gProHiddenIconView];
     }
     if (!iconView) return;
     gProHiddenIconView = iconView;
+    gProHiddenBundleID = [bundleIdentifier copy];
     [self setIconAlpha:0.0 animated:YES forView:iconView];
 }
 
-/// 面板收起时调用：淡入还原图标
+/// 面板收起时调用：把所有记过的图标视图（含重建出来的）统一还原
 + (void)restoreSourceIcon:(SBIconView *)iconView {
-    if (iconView) [self setIconAlpha:1.0 animated:YES forView:iconView];
-    if (!gProHiddenIconView || gProHiddenIconView == iconView) gProHiddenIconView = nil;
+    for (UIView *view in [[self hiddenIconViews] allObjects]) {
+        view.alpha = 1.0;
+    }
+    [[self hiddenIconViews] removeAllObjects];
+    if (iconView) iconView.alpha = 1.0;
+    gProHiddenIconView = nil;
+    gProHiddenBundleID = nil;
 }
 
 /// 这个图标当前是否被面板故意隐藏着（用于兜底判断）
 + (BOOL)isIconCurrentlyHidden:(UIView *)view {
+    if (!view) return NO;
+    if ([[self hiddenIconViews] containsObject:view]) return YES;
     SBIconView *hidden = gProHiddenIconView;
-    if (!hidden || !view) return NO;
-    if (view == hidden) return YES;
-    return [view isDescendantOfView:hidden];
+    if (hidden && [view isDescendantOfView:hidden]) return YES;
+    return NO;
+}
+
+/// SpringBoard 重建图标视图后调用：面板还开着，就把同一个 App 的新视图继续藏起来
++ (void)applyIconVisibilityRulesToView:(UIView *)view bundleIdentifier:(NSString *)bundleIdentifier {
+    if (!view) return;
+    if (bundleIdentifier.length && [self isBundleIdentifierHidden:bundleIdentifier]) {
+        [self setIconAlpha:0.0 animated:NO forView:view];
+        return;
+    }
+    if (!gProHiddenBundleID.length && view.alpha < 1.0 && ![self isIconCurrentlyHidden:view]) {
+        view.alpha = 1.0;
+    }
 }
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {

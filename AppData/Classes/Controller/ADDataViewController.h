@@ -41,4 +41,10 @@
 /// 图标视图 → bundle id（不是图标视图返回 nil）
 + (NSString *)bundleIdentifierForIconView:(UIView *)iconView;
 
+/// 当前被面板藏起来的 App 标识符（nil 表示没有）
++ (NSString *)hiddenBundleIdentifier;
++ (BOOL)isBundleIdentifierHidden:(NSString *)bundleIdentifier;
+/// SpringBoard 重建图标视图后重新应用隐藏规则
++ (void)applyIconVisibilityRulesToView:(UIView *)view bundleIdentifier:(NSString *)bundleIdentifier;
+
 @end
