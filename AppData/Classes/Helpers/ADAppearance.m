@@ -67,8 +67,8 @@
 }
 
 - (UIColor *)panelBackgroundColor {
-    // 静态色：深色纯黑 / 浅色纯白，不使用动态语义色
-    return self.isDarkStyle ? [UIColor blackColor] : [UIColor whiteColor];
+    // 静态色：深色黑 / 浅色白，透明度减 40%（alpha 0.6），面板看起来更浅更透
+    return self.isDarkStyle ? [UIColor colorWithWhite:0.0 alpha:0.6] : [UIColor colorWithWhite:1.0 alpha:0.6];
 }
 
 - (UIColor *)primaryTextColor {

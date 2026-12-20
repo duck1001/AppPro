@@ -355,9 +355,20 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     }
 }
 
+/// 面板所在窗口的 trait 最准，VC 自己 trait 拿不到时再退回它
+- (UIUserInterfaceStyle)effectiveInterfaceStyle {
+    UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
+    if (@available(iOS 13.0, *)) {
+        style = self.view.window ? self.view.window.traitCollection.userInterfaceStyle : UIUserInterfaceStyleUnspecified;
+        if (style == UIUserInterfaceStyleUnspecified) style = self.traitCollection.userInterfaceStyle;
+    }
+    return style;
+}
+
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
-    [ADAppearance.sharedInstance updateSystemInterfaceStyle:self.traitCollection.userInterfaceStyle];
+    [ADAppearance.sharedInstance updateSystemInterfaceStyle:[self effectiveInterfaceStyle]];
+    self.contentView.backgroundColor = [ADAppearance.sharedInstance panelBackgroundColor];
 }
 
 /// 面板可见期间盯住所有通知：凡是 SpringBoard 的 Switcher 切换（上滑进多任务）就收起面板。
@@ -622,7 +633,7 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     [super viewDidLayoutSubviews];
     [self layoutTableViews];
 
-    [ADAppearance.sharedInstance updateSystemInterfaceStyle:self.traitCollection.userInterfaceStyle];
+    [ADAppearance.sharedInstance updateSystemInterfaceStyle:[self effectiveInterfaceStyle]];
     self.contentView.backgroundColor = [ADAppearance.sharedInstance panelBackgroundColor];
 
     // Apply text colors
@@ -648,7 +659,7 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     [super traitCollectionDidChange:collection];
     // 只有外观真的变了才重载，否则正在进行的"清除中…"状态会被重置
     if (!collection || collection.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
-        [ADAppearance.sharedInstance updateSystemInterfaceStyle:self.traitCollection.userInterfaceStyle];
+        [ADAppearance.sharedInstance updateSystemInterfaceStyle:[self effectiveInterfaceStyle]];
         self.contentView.backgroundColor = [ADAppearance.sharedInstance panelBackgroundColor];
         [self.view setNeedsLayout];
         [self.tableView reloadData];

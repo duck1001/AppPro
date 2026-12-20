@@ -71,7 +71,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ADStoreTrackIDCache(void) {
         NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
         config.timeoutIntervalForRequest = 15;
         config.timeoutIntervalForResource = 25;
-        config.HTTPAdditionalHeaders = @{@"User-Agent": @"AppPro/1.0"};
+        config.HTTPAdditionalHeaders = @{@"User-Agent": @"AppPro/1.1"};
         _session = [NSURLSession sessionWithConfiguration:config];
     }
     return self;

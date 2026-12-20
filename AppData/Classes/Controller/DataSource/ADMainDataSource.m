@@ -605,16 +605,8 @@ typedef NS_ENUM(NSInteger, ADActionKind) {
     self.presentingDowngrade = YES;
 
     ADDowngradeViewController *controller = [[ADDowngradeViewController alloc] initWithAppData:self.appData];
-    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:controller];
-    nav.modalPresentationStyle = UIModalPresentationPageSheet;
-    if (@available(iOS 15.0, *)) {
-        UISheetPresentationController *sheet = nav.sheetPresentationController;
-        sheet.detents = @[UISheetPresentationControllerDetent.mediumDetent, UISheetPresentationControllerDetent.largeDetent];
-        sheet.prefersGrabberVisible = YES;
-        sheet.preferredCornerRadius = 22;
-    }
     __weak typeof(self) weakSelf = self;
-    [self.dataViewController presentViewController:nav animated:YES completion:^{
+    [self.dataViewController presentViewController:controller animated:YES completion:^{
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         self.presentingDowngrade = NO;

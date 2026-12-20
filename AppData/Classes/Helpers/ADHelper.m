@@ -230,49 +230,78 @@
     });
 }
 
-/// 当前系统界面深浅（快捷菜单图标需要烘焙成对应颜色）
+static UIUserInterfaceStyle gADShortcutStyleHint = UIUserInterfaceStyleUnspecified;
+
++ (void)setInterfaceStyleHint:(UIUserInterfaceStyle)style {
+    if (@available(iOS 13.0, *)) {
+        if (style != UIUserInterfaceStyleUnspecified) gADShortcutStyleHint = style;
+    }
+}
+
+/// 当前系统界面深浅：图标视图喂入的 hint 优先，再找前台窗口场景里真实生效的 window
 + (BOOL)isDarkInterfaceStyle {
     UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
     if (@available(iOS 13.0, *)) {
-        style = [UITraitCollection currentTraitCollection].userInterfaceStyle;
+        style = gADShortcutStyleHint;
+        if (style == UIUserInterfaceStyleUnspecified) {
+            UIApplication *app = [UIApplication sharedApplication];
+            for (UIScene *scene in app.connectedScenes) {
+                if (![scene isKindOfClass:[UIWindowScene class]]) continue;
+                if (scene.activationState != UISceneActivationStateForegroundActive) continue;
+                for (UIWindow *window in ((UIWindowScene *)scene).windows) {
+                    UIUserInterfaceStyle s = window.traitCollection.userInterfaceStyle;
+                    if (s == UIUserInterfaceStyleUnspecified) continue;
+                    style = s;
+                    if (window.isKeyWindow) break;
+                }
+                if (style != UIUserInterfaceStyleUnspecified) break;
+            }
+        }
+        if (style == UIUserInterfaceStyleUnspecified) {
+            for (UIWindow *window in app.windows) {
+                UIUserInterfaceStyle s = window.traitCollection.userInterfaceStyle;
+                if (s != UIUserInterfaceStyleUnspecified) { style = s; break; }
+            }
+        }
         if (style == UIUserInterfaceStyleUnspecified) {
             style = [UIScreen mainScreen].traitCollection.userInterfaceStyle;
         }
         if (style == UIUserInterfaceStyleUnspecified) {
-            for (UIWindow *window in [UIApplication sharedApplication].windows) {
-                if (window.isKeyWindow) { style = window.traitCollection.userInterfaceStyle; break; }
-            }
+            style = [UITraitCollection currentTraitCollection].userInterfaceStyle;
         }
     }
-    if (style == UIUserInterfaceStyleUnspecified) {
-        // 老系统按浅色处理
-        return NO;
-    }
+    // 全部拿不到时按浅色处理
     return style == UIUserInterfaceStyleDark;
 }
 
-/// 把模板图（SF Symbol / bundle 图标）按当前深浅色染成白/黑，再转 PNG 交给快捷菜单
+/// 把模板图（SF Symbol）按当前深浅色染成白/黑并栅格化成 PNG，交给快捷菜单
 + (NSData *)pngDataForTintedShortcutImage:(UIImage *)image {
     if (!image) return nil;
+    CGSize size = image.size;
+    if (size.width < 1 || size.height < 1) return nil;
     UIColor *tint = [self isDarkInterfaceStyle] ? [UIColor whiteColor] : [UIColor blackColor];
-    UIImage *tinted = [image imageWithTintColor:tint renderingMode:UIImageRenderingModeAlwaysOriginal];
-    return tinted ? UIImagePNGRepresentation(tinted) : nil;
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat defaultFormat];
+    format.opaque = NO;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:size format:format];
+    UIImage *rendered = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+        // 先画模板形状，再用 SourceIn 把颜色填进 alpha 里，保证深色下一定是白图标
+        [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+        [tint setFill];
+        UIRectFillUsingBlendMode(CGRectMake(0, 0, size.width, size.height), kCGBlendModeSourceIn);
+    }];
+    return rendered ? UIImagePNGRepresentation(rendered) : nil;
 }
 
 + (SBSApplicationShortcutItem *)applicationShortcutItem {
     SBSApplicationShortcutItem *shortcutItem = [[NSClassFromString(@"SBSApplicationShortcutItem") alloc] init];
     shortcutItem.localizedTitle = @"App Pro";
     shortcutItem.type = kSBApplicationShortcutItemType;
-    
-    NSData *imageData = nil;
-    BOOL dark = [self isDarkInterfaceStyle];
-    UIImage *sourceImage = nil;
-    if (@available(iOS 13, *)) {
-        sourceImage = [self imageNamed:(dark ? @"AppDataIconWhite" : @"AppDataIcon")];
-    } else {
-        sourceImage = [self imageNamed:@"AppDataIcon12"];
-    }
-    imageData = [self pngDataForTintedShortcutImage:sourceImage];
+
+    // App Pro 图标本身就是蓝色彩色图（AppDataIcon / AppDataIconWhite / AppDataIcon12 同款），原样用，不做单色烘焙
+    UIImage *sourceImage = [self imageNamed:@"AppDataIcon"];
+    if (!sourceImage) sourceImage = [self imageNamed:@"AppDataIconWhite"];
+    if (!sourceImage) sourceImage = [self imageNamed:@"AppDataIcon12"];
+    NSData *imageData = sourceImage ? UIImagePNGRepresentation(sourceImage) : nil;
     if (imageData) {
         SBSApplicationShortcutCustomImageIcon *iconImage = [[NSClassFromString(@"SBSApplicationShortcutCustomImageIcon") alloc] initWithImagePNGData:imageData];
         [shortcutItem setIcon:iconImage];

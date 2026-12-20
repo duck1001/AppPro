@@ -53,6 +53,8 @@
 + (NSArray *)applicationShortcutItemsForBundleIdentifier:(NSString *)bundleIdentifier;
 /// 深浅色切换后按当前外观重建所有 App 的快捷菜单图标
 + (void)refreshAllApplicationShortcutItems;
+/// 快捷菜单构建时由图标视图喂入它所在窗口的真实界面风格（深色/浅色）
++ (void)setInterfaceStyleHint:(UIUserInterfaceStyle)style;
 + (NSString *)bundleIdentifierForIconView:(id)iconView;
 
 @end
