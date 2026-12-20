@@ -77,12 +77,10 @@
                                                                                   style:UIBarButtonItemStylePlain
                                                                                  target:self
                                                                                  action:@selector(cancelInstallation)];
-        self.isModalInPresentation = YES;
     } else {
         self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
                                                                                                target:self
                                                                                                action:@selector(dismissSelf)];
-        self.isModalInPresentation = NO;
     }
 }
 
@@ -90,6 +88,11 @@
     if (!self.installing) return;
     self.cancelRequested = YES;
     [[ADIPAInstaller sharedInstance] cancel];
+}
+
+// 下载/安装中禁止下拉手势收起 sheet（isModalInPresentation 为只读属性，只能重写 getter）
+- (BOOL)isModalInPresentation {
+    return self.installing && self.installingIndexPath != nil;
 }
 
 /// 降级页 + 主面板一起收：装完回主屏，不停在任何菜单上
