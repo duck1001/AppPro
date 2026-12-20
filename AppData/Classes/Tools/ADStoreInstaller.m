@@ -271,7 +271,7 @@ static NSDate *gPurchaseStartedAt = nil;
                 typedef void (*ADPerformFn)(id, SEL, id, BOOL, id, id);
                 ADPerformFn performFn = (ADPerformFn)[center methodForSelector:performSel];
                 // 私有接口可能把 block 存起来，显式 copy 到堆上再传
-                void (^purchaseCompletion)(id) = [^(id result) {
+                void (^purchaseCompletion)(id) = ^(id result) {
                     ADLog(@"[AppPro] 购买回调: %@", result);
                     if ([result isKindOfClass:[NSError class]]) {
                         NSError *error = (NSError *)result;
@@ -281,7 +281,7 @@ static NSDate *gPurchaseStartedAt = nil;
                         return;
                     }
                     finish(YES, @"已向 App Store 提交下载请求");
-                } copy];
+                };
                 performFn(center, performSel, purchases, NO, clientContext, purchaseCompletion);
             } @catch (NSException *exception) {
                 ADLog(@"[AppPro] 购买流程异常: %@", exception);

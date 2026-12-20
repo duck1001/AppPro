@@ -474,7 +474,7 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     self.contentView.translatesAutoresizingMaskIntoConstraints = NO;
     self.contentView.clipsToBounds = YES;
     self.contentView.layer.cornerRadius = 22;
-    if (@available(iOS 13.0, *)) self.contentView.layer.cornerCurve = kCALayerCornerCurveContinuous;
+    if (@available(iOS 13.0, *)) self.contentView.layer.cornerCurve = kCACornerCurveContinuous;
     self.contentView.layer.maskedCorners = kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner;
     [self.view addSubview:self.contentView];
     [self.contentView.topAnchor constraintEqualToAnchor:self.view.topAnchor].active = YES;

@@ -27,7 +27,7 @@
         self.opaque = NO;
         self.clipsToBounds = YES;
         self.layer.cornerRadius = cornerRadius;
-        if (@available(iOS 13.0, *)) self.layer.cornerCurve = kCALayerCornerCurveContinuous;
+        if (@available(iOS 13.0, *)) self.layer.cornerCurve = kCACornerCurveContinuous;
 
         [self buildLayers];
     }
