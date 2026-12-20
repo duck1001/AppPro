@@ -494,14 +494,16 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     [self addSubviewsToContainer:containerView];
 
     // 液态玻璃覆盖层：放在最上层但不拦触摸
+    // UIVisualEffectView 只允许往它的 contentView 里加子视图，直接 addSubview 到 effect view 上会抛异常进安全模式
+    UIView *glassHost = self.contentView.contentView;
     self.glassOverlay = [[ADLiquidGlassView alloc] initWithCornerRadius:22];
     self.glassOverlay.translatesAutoresizingMaskIntoConstraints = NO;
     self.glassOverlay.darkStyle = [ADAppearance.sharedInstance isDarkStyle];
-    [self.contentView addSubview:self.glassOverlay];
-    [self.glassOverlay.topAnchor constraintEqualToAnchor:self.contentView.topAnchor].active = YES;
-    [self.glassOverlay.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor].active = YES;
-    [self.glassOverlay.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor].active = YES;
-    [self.glassOverlay.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor].active = YES;
+    [glassHost addSubview:self.glassOverlay];
+    [self.glassOverlay.topAnchor constraintEqualToAnchor:glassHost.topAnchor].active = YES;
+    [self.glassOverlay.bottomAnchor constraintEqualToAnchor:glassHost.bottomAnchor].active = YES;
+    [self.glassOverlay.leadingAnchor constraintEqualToAnchor:glassHost.leadingAnchor].active = YES;
+    [self.glassOverlay.trailingAnchor constraintEqualToAnchor:glassHost.trailingAnchor].active = YES;
 }
 
 - (void)addSubviewsToContainer:(UIView *)containerView {
