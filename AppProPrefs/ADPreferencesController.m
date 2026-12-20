@@ -67,7 +67,7 @@
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
         case 0: return 1;   // 头部
-        case 1: return 4;   // 激活方式 / 长按菜单子项
+        case 1: return 5;   // 激活方式 / 长按菜单子项 / 调试日志
         case 2: return 2;   // 接口 / 文件管理器
         case 3: return 1;   // 外观
         case 4: return 1;   // 使用说明
@@ -95,9 +95,13 @@
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
             [cell configureWithTitle:@"清理所有 App 缓存" switchKey:kShortcutClearCaches symbolName:@"trash.slash.fill"];
             return cell;
+        } else if (indexPath.row == 3) {
+            ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
+            [cell configureWithTitle:@"快捷菜单：RootHide 黑名单" switchKey:kShortcutRootHide symbolName:@"shield.lefthalf.filled"];
+            return cell;
         } else {
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"加入 RootHide 黑名单" switchKey:kShortcutRootHide symbolName:@"shield.lefthalf.filled"];
+            [cell configureWithTitle:@"调试日志（os_log）" switchKey:kDebugLogging symbolName:@"terminal.fill"];
             return cell;
         }
     } else if (indexPath.section == 2) {
@@ -232,7 +236,8 @@
         }];
         [self.navigationController pushViewController:listController animated:YES];
     } else if (indexPath.section == 4) {
-        [self.navigationController pushViewController:[ADPreferencesInfoViewController new] animated:YES];
+        ADPreferencesInfoViewController *infoController = [[ADPreferencesInfoViewController alloc] initWithStyle:UITableViewStyleGrouped];
+        [self.navigationController pushViewController:infoController animated:YES];
     } else if (indexPath.section == 5) {
         // 作者 / 版本，仅展示
     }
@@ -242,8 +247,15 @@
 
 @implementation ADPreferencesInfoViewController
 
-- (instancetype)initWithStyle:(UITableViewStyle)style {
+- (instancetype)init {
     if (self = [super initWithStyle:UITableViewStyleGrouped]) {
+        self.title = @"使用说明";
+    }
+    return self;
+}
+
+- (instancetype)initWithStyle:(UITableViewStyle)style {
+    if (self = [super initWithStyle:style]) {
         self.title = @"使用说明";
     }
     return self;
@@ -251,6 +263,11 @@
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
     return 1;
+}
+
+// UITableViewDataSource 的 @required 方法：0 行，整页只有页脚说明
+- (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
+    return 0;
 }
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
@@ -261,7 +278,7 @@
 · 角标：设置或清除应用角标数字\n\
 · 清除缓存：释放应用缓存空间\n\
 · 清除数据：清理应用数据文件\n\
-· 重置权限：恢复应用为首次打开状态，下次打开需重新授权。\n\
+· 重置权限：恢复应用为首次打开状态，下次打开需重新询问权限。\n\
 · 降级：降级 App 版本。\n\
 · 卸载：彻底删除应用及其数据\n\
 \n\

@@ -8,7 +8,7 @@
 #import "ADDataPresentationAnimator.h"
 
 @interface ADDataPresentationAnimator ()
-@property (nonatomic, assign) ADDataPresentationConfiguration *configuration;
+@property (nonatomic, strong) ADDataPresentationConfiguration *configuration;
 @property (nonatomic, assign) BOOL isPresentation;
 @end
 
@@ -65,6 +65,8 @@
     // 只动 transform：frame 动画每帧都要重排整块表格，transform 交给合成器，稳得多
     CGAffineTransform offset = CGAffineTransformMakeTranslation(dismissedFrame.origin.x - presentedFrame.origin.x,
                                                                dismissedFrame.origin.y - presentedFrame.origin.y);
+    // 液态玻璃入场：平移 + 轻微缩放下沉，像一片玻璃被托起来
+    CGAffineTransform hiddenTransform = CGAffineTransformScale(offset, 0.97, 0.97);
 
     // 初始状态用无隐式动画的方式落位，避免核心动画给模糊层补一帧过渡
     [CATransaction begin];
@@ -73,7 +75,7 @@
     if (self.isPresentation) {
         view.frame = presentedFrame;
         [containerView addSubview:view];
-        view.transform = offset;
+        view.transform = hiddenTransform;
         view.alpha = self.configuration.fadeAnimation ? self.configuration.fadeAnimationAlpha : 1.0;
     } else {
         view.transform = CGAffineTransformIdentity;
@@ -89,7 +91,7 @@
         [[UIViewPropertyAnimator alloc] initWithDuration:[self transitionDuration:transitionContext]
                                             dampingRatio:0.88
                                               animations:^{
-            view.transform = self.isPresentation ? CGAffineTransformIdentity : offset;
+            view.transform = self.isPresentation ? CGAffineTransformIdentity : hiddenTransform;
             if (self.configuration.fadeAnimation) {
                 view.alpha = self.isPresentation ? 1.0 : self.configuration.fadeAnimationAlpha;
             }

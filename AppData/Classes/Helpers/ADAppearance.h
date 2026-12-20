@@ -18,6 +18,11 @@ typedef NS_ENUM(NSInteger, ADAppearanceStyle) {
 
 + (instancetype)sharedInstance;
 
+/// 自动外观时用面板自己的 trait 判断深浅，不再依赖 currentTraitCollection
+- (void)updateSystemInterfaceStyle:(UIUserInterfaceStyle)style;
+
+- (BOOL)isDarkStyle;
+
 - (UIBlurEffectStyle)blurEffectStyle;
 
 - (UIColor *)primaryTextColor;

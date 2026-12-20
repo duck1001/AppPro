@@ -22,6 +22,7 @@
 @property (nonatomic, strong) NSIndexPath *installingIndexPath;
 @property (nonatomic, assign) double installProgress;
 @property (nonatomic, assign) NSInteger copiedRow;
+@property (nonatomic, assign) BOOL cancelRequested;
 
 - (void)reloadVersions;
 - (void)dismissSelf;
@@ -32,6 +33,10 @@
 - (UIView *)installingAccessoryView;
 - (void)presentAlertWithTitle:(NSString *)title message:(NSString *)message;
 - (void)startStoreDowngradeForVersion:(ADStoreVersion *)version;
+- (void)beginStoreDowngradeForVersion:(ADStoreVersion *)version trackID:(NSString *)trackID;
+- (void)updateBarButtonForInstalling;
+- (void)cancelInstallation;
+- (void)presentAlertControllerOnTop:(UIAlertController *)alert;
 @end
 
 @implementation ADDowngradeViewController
@@ -51,10 +56,7 @@
     [super viewDidLoad];
     self.tableView.rowHeight = 54;
 
-    UIBarButtonItem *closeItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
-                                                                               target:self
-                                                                               action:@selector(dismissSelf)];
-    self.navigationItem.leftBarButtonItem = closeItem;
+    [self updateBarButtonForInstalling];
 
     UIRefreshControl *refresh = [[UIRefreshControl alloc] init];
     [refresh addTarget:self action:@selector(reloadVersions) forControlEvents:UIControlEventValueChanged];
@@ -66,6 +68,28 @@
 - (void)dismissSelf {
     if (self.installing) return;
     [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)updateBarButtonForInstalling {
+    if (self.installing && self.installingIndexPath) {
+        // 下载中：左上角换成取消下载，同时禁止下拉手势收起 sheet
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"取消下载"
+                                                                                  style:UIBarButtonItemStylePlain
+                                                                                 target:self
+                                                                                 action:@selector(cancelInstallation)];
+        self.isModalInPresentation = YES;
+    } else {
+        self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose
+                                                                                               target:self
+                                                                                               action:@selector(dismissSelf)];
+        self.isModalInPresentation = NO;
+    }
+}
+
+- (void)cancelInstallation {
+    if (!self.installing) return;
+    self.cancelRequested = YES;
+    [[ADIPAInstaller sharedInstance] cancel];
 }
 
 /// 降级页 + 主面板一起收：装完回主屏，不停在任何菜单上
@@ -279,8 +303,10 @@
 
 - (void)startInstallForVersion:(ADStoreVersion *)version atIndexPath:(NSIndexPath *)indexPath url:(NSURL *)url {
     self.installing = YES;
+    self.cancelRequested = NO;
     self.installingIndexPath = indexPath;
     self.installProgress = -1;
+    [self updateBarButtonForInstalling];
     [self.tableView reloadData];
 
     __weak typeof(self) weakSelf = self;
@@ -295,10 +321,15 @@
     } completion:^(BOOL success, NSString *message) {
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
+        BOOL wasCancelled = self.cancelRequested;
         self.installing = NO;
+        self.cancelRequested = NO;
         self.installingIndexPath = nil;
         self.installProgress = 0;
+        [self updateBarButtonForInstalling];
         [self.tableView reloadData];
+
+        if (wasCancelled) return;
 
         if (success) {
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"已开始安装"
@@ -307,9 +338,9 @@
             [alert addAction:[UIAlertAction actionWithTitle:@"完成" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
                 [self dismissEntireStack];
             }]];
-            [self presentViewController:alert animated:YES completion:nil];
+            [self presentAlertControllerOnTop:alert];
         } else {
-            [self presentAlertWithTitle:@"安装失败" message:message.length ? message : @"系统拒绝安装"];
+            [self presentAlertWithTitle:@"安装失败" message:message.length ? message : @"系统未执行安装"];
         }
     }];
 }
@@ -327,8 +358,43 @@
 #pragma mark - App Store 覆盖安装（接口没有下发文件时）
 
 - (void)startStoreDowngradeForVersion:(ADStoreVersion *)version {
+    if (!version.externalID.length) {
+        [self presentAlertWithTitle:@"无法降级" message:@"缺少版本标识，这个版本装不了。"];
+        return;
+    }
     NSString *trackID = [self.appData storeItemID] ?: @"0";
-    if ([trackID isEqualToString:@"0"] || !version.externalID.length) {
+    if (![trackID isEqualToString:@"0"]) {
+        [self beginStoreDowngradeForVersion:version trackID:trackID];
+        return;
+    }
+    unsigned long long cached = [[ADStoreClient sharedInstance] cachedTrackIDForBundleID:self.appData.bundleIdentifier];
+    if (cached) {
+        [self beginStoreDowngradeForVersion:version trackID:[NSString stringWithFormat:@"%llu", cached]];
+        return;
+    }
+
+    // 本机没拿到 trackId：先用 iTunes lookup 解析，再走商店覆盖安装
+    self.installing = YES;
+    self.installingIndexPath = nil;
+    [self updateBarButtonForInstalling];
+    [self.tableView reloadData];
+    __weak typeof(self) weakSelf = self;
+    [[ADStoreClient sharedInstance] resolveTrackIDForBundleID:self.appData.bundleIdentifier completion:^(unsigned long long resolved) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        self.installing = NO;
+        [self updateBarButtonForInstalling];
+        [self.tableView reloadData];
+        if (!resolved) {
+            [self presentAlertWithTitle:@"无法降级" message:@"取不到 App Store ID，这个版本装不了。"];
+            return;
+        }
+        [self beginStoreDowngradeForVersion:version trackID:[NSString stringWithFormat:@"%llu", resolved]];
+    }];
+}
+
+- (void)beginStoreDowngradeForVersion:(ADStoreVersion *)version trackID:(NSString *)trackID {
+    if (!version.externalID.length || !trackID.length || [trackID isEqualToString:@"0"]) {
         [self presentAlertWithTitle:@"无法降级" message:@"缺少 App Store ID 或版本标识，这个版本装不了。"];
         return;
     }
@@ -340,6 +406,7 @@
     __weak typeof(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
         [self dismissEntireStack];
     });
 
@@ -353,7 +420,7 @@
             UIViewController *host = [ADHelper topViewController];
             if (!host) return;
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"下载失败"
-                                                                           message:(errorMessage.length ? errorMessage : @"商店拒绝了该请求")
+                                                                           message:(errorMessage.length ? errorMessage : @"商店没有受理该请求")
                                                                     preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
             [host presentViewController:alert animated:YES completion:nil];
@@ -368,7 +435,15 @@
                                                                    message:message
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
-    [self presentViewController:alert animated:YES completion:nil];
+    [self presentAlertControllerOnTop:alert];
+}
+
+/// 自己还在窗口里就从自己弹，sheet 被收走就找顶层控制器
+- (void)presentAlertControllerOnTop:(UIAlertController *)alert {
+    UIViewController *host = (self.view.window && !self.presentedViewController) ? self : [ADHelper topViewController];
+    if (!host) return;
+    if (host.presentedViewController) return;
+    [host presentViewController:alert animated:YES completion:nil];
 }
 
 @end

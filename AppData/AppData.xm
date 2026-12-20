@@ -5,6 +5,15 @@
 /// 黑名单变化后重建该 App 的快捷菜单（定义在文件末尾）
 static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
 
+/// 我们注入的四种快捷项 type
+static BOOL ADIsOwnShortcutType(id type) {
+    if (![type isKindOfClass:[NSString class]]) return NO;
+    return [type isEqualToString:kSBApplicationShortcutItemType]
+        || [type isEqualToString:kSBApplicationShortcutClearCachesType]
+        || [type isEqualToString:kSBApplicationShortcutBlacklistAddType]
+        || [type isEqualToString:kSBApplicationShortcutBlacklistRemoveType];
+}
+
 %group SHARED_HOOKS
 
 #pragma mark - Swipe Up on Icon
@@ -14,7 +23,6 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
 %property (nonatomic, retain) UISwipeGestureRecognizer *adSwipeGestureRecognizer;
 
 - (SBIconImageView *)initWithFrame:(CGRect)arg1 {
-    %log;
     SBIconImageView *r = %orig;
     if (![r isKindOfClass:NSClassFromString(@"SBFolderIconImageView")]
         && [r respondsToSelector:@selector(setAdSwipeGestureRecognizer:)]
@@ -23,6 +31,9 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
         // 手势常驻，开关在触发时判断：设置里一改就生效，不用监听通知
         UISwipeGestureRecognizer *gesture = [[UISwipeGestureRecognizer alloc] initWithTarget:r action:@selector(appDataDidSwipeUp:)];
         gesture.direction = UISwipeGestureRecognizerDirectionUp;
+        // 不吞图标点击与长按
+        gesture.cancelsTouchesInView = NO;
+        gesture.delaysTouchesBegan = NO;
         r.adSwipeGestureRecognizer = gesture;
         r.userInteractionEnabled = YES;
         [r addGestureRecognizer:gesture];
@@ -89,13 +100,12 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
             }
         }
     } @catch (NSException *exception) {
-        NSLog(@"[AppPro] shortcut inject failed: %@", exception);
+        ADLog(@"[AppPro] shortcut inject failed: %@", exception);
     }
     %orig;
 }
 
 + (void)activateShortcut:(SBSApplicationShortcutItem *)item withBundleIdentifier:(NSString *)bundleID forIconView:(SBIconView *)iconView {
-    NSLog(@"[AppData]: iconView: %@",iconView);
     if ([item.type isEqualToString:kSBApplicationShortcutItemType]) {
         // 系统已经把 bundleIdentifier 给过来了，按它开面板，别再从图标视图猜
         [ADDataViewController presentControllerFromSBIconView:iconView bundleIdentifier:bundleID fromContextMenu:YES];
@@ -159,9 +169,16 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
             }];
         };
 
-        // 没有可 present 的控制器时 completion 不会执行，活还是要干
+        // 没有可 present 的控制器时 completion 不会执行，活还是要干；
+        // 长按菜单收起动画期间先等 0.25 秒再弹 HUD
         if (root) {
-            [root presentViewController:hud animated:YES completion:runClear];
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                UIViewController *top = root;
+                while (top.presentedViewController && ![top.presentedViewController isKindOfClass:[ADProgressHUD class]]) {
+                    top = top.presentedViewController;
+                }
+                [top presentViewController:hud animated:YES completion:runClear];
+            });
         } else {
             runClear();
         }
@@ -193,43 +210,24 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID) {
 #pragma clang diagnostic pop
         if (!app) return;
 
-        NSArray *items = [ADHelper applicationShortcutItemsForBundleIdentifier:bundleID];
+        // 只替换属于我们的项，App 自己设的动态快捷项原样保留
+        NSArray *existing = nil;
+        @try { existing = [app valueForKey:@"dynamicApplicationShortcutItems"]; } @catch (NSException *e) { existing = nil; }
+        if (![existing isKindOfClass:[NSArray class]]) existing = @[];
+        NSMutableArray *merged = [NSMutableArray array];
+        for (id item in existing) {
+            id type = nil;
+            @try { if ([item respondsToSelector:@selector(type)]) type = [item valueForKey:@"type"]; } @catch (NSException *e) { type = nil; }
+            if (ADIsOwnShortcutType(type)) continue;
+            [merged addObject:item];
+        }
+        [merged addObjectsFromArray:[ADHelper applicationShortcutItemsForBundleIdentifier:bundleID]];
         if ([app respondsToSelector:@selector(setDynamicApplicationShortcutItems:)]) {
-            [app setValue:items forKey:@"dynamicApplicationShortcutItems"];
+            [app setValue:[merged copy] forKey:@"dynamicApplicationShortcutItems"];
         }
     } @catch (NSException *exception) {
-        NSLog(@"[AppPro] 刷新快捷菜单失败: %@", exception);
+        ADLog(@"[AppPro] 刷新快捷菜单失败: %@", exception);
     }
-}
-
-%end
-
-%hook SBSApplicationShortcutItem
-
-// iOS 13
-- (BOOL)sbh_isSystemShortcut {
-    if ([self respondsToSelector:@selector(type)]
-        && [self.type respondsToSelector:@selector(isEqualToString:)]
-        && ([self.type isEqualToString:kSBApplicationShortcutItemType]
-            || [self.type isEqualToString:kSBApplicationShortcutClearCachesType]
-            || [self.type isEqualToString:kSBApplicationShortcutBlacklistAddType]
-            || [self.type isEqualToString:kSBApplicationShortcutBlacklistRemoveType])) {
-        return YES;
-    }
-    return %orig;
-}
-
-// iOS 14
-- (NSUInteger)sbh_shortcutSection {
-    if ([self respondsToSelector:@selector(type)]
-        && [self.type respondsToSelector:@selector(isEqualToString:)]
-        && ([self.type isEqualToString:kSBApplicationShortcutItemType]
-            || [self.type isEqualToString:kSBApplicationShortcutClearCachesType]
-            || [self.type isEqualToString:kSBApplicationShortcutBlacklistAddType]
-            || [self.type isEqualToString:kSBApplicationShortcutBlacklistRemoveType])) {
-        return 2;
-    }
-    return %orig;
 }
 
 %end

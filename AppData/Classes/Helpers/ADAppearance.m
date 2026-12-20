@@ -9,6 +9,7 @@
 
 @interface ADAppearance ()
 @property (nonatomic, assign) ADAppearanceStyle currentStyle;
+@property (nonatomic, assign) UIUserInterfaceStyle systemStyle;
 @end
 
 @implementation ADAppearance
@@ -25,8 +26,13 @@
 
 - (void)initialize {
     self.currentStyle = [ADSettings appearanceStyle];
-    
+    self.systemStyle = UIUserInterfaceStyleUnspecified;
+
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(appDataAppearanceChanged:) name:kAppDataAppearancePreferencesChangedNotification object:nil];
+}
+
+- (void)updateSystemInterfaceStyle:(UIUserInterfaceStyle)style {
+    self.systemStyle = style;
 }
 
 - (void)appDataAppearanceChanged:(NSNotification *)notification {
@@ -36,6 +42,9 @@
 - (BOOL)isDarkStyle {
     if (self.currentStyle == ADAppearanceStyleAutomatic) {
         if (@available(iOS 13.0, *)) {
+            if (self.systemStyle == UIUserInterfaceStyleDark) return YES;
+            if (self.systemStyle == UIUserInterfaceStyleLight) return NO;
+            // 还没喂过面板 trait 时退回当前 trait（面板会在 viewWillAppear/layout 里喂）
             return [UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark;
         }
     }

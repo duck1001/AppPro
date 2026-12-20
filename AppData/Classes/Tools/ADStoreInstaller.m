@@ -98,7 +98,7 @@ static NSDate *gPurchaseStartedAt = nil;
 
     if (!logged) {
         logged = YES;
-        NSLog(@"[AppPro] 宿主权限 %lu/%lu，缺: %@",
+        ADLog(@"[AppPro] 宿主权限 %lu/%lu，缺: %@",
               (unsigned long)([self downgradeEntitlementKeys].count - missing.count),
               (unsigned long)[self downgradeEntitlementKeys].count,
               missing.count ? [missing componentsJoinedByString:@", "] : @"无");
@@ -133,13 +133,15 @@ static NSDate *gPurchaseStartedAt = nil;
 
 /// 是否已有购买请求在途（超时视为失效）
 + (BOOL)purchaseInFlight {
-    if (!gPurchaseStartedAt) return NO;
-    if (-[gPurchaseStartedAt timeIntervalSinceNow] > kPurchaseLockTimeout) {
-        NSLog(@"[AppPro] 上一笔购买请求超时未回调，释放锁");
-        gPurchaseStartedAt = nil;
-        return NO;
+    @synchronized ([ADStoreInstaller class]) {
+        if (!gPurchaseStartedAt) return NO;
+        if (-[gPurchaseStartedAt timeIntervalSinceNow] > kPurchaseLockTimeout) {
+            ADLog(@"[AppPro] 上一笔购买请求超时未回调，释放锁");
+            gPurchaseStartedAt = nil;
+            return NO;
+        }
+        return YES;
     }
-    return YES;
 }
 
 #pragma mark - 核心
@@ -148,15 +150,17 @@ static NSDate *gPurchaseStartedAt = nil;
                 versionId:(long long)versionId
                completion:(void (^)(BOOL, NSString *))completion {
 
-    if ([self purchaseInFlight]) {
-        if (completion) {
-            completion(NO, @"上一个下载请求还在处理中。\n\n"
-                           @"连续提交会被商店当成两笔购买，从而重复要求输入密码，"
-                           @"请等它结束再操作。");
+    @synchronized ([ADStoreInstaller class]) {
+        if ([self purchaseInFlight]) {
+            if (completion) {
+                completion(NO, @"上一个下载请求还在处理中。\n\n"
+                               @"连续提交会被商店当成两笔购买，从而重复要求输入密码，"
+                               @"等它结束再操作。");
+            }
+            return;
         }
-        return;
+        gPurchaseStartedAt = [NSDate date];
     }
-    gPurchaseStartedAt = [NSDate date];
 
     // 所有出口都走 finish：锁一定会释放，且只认第一次回调
     __block BOOL finished = NO;
@@ -166,7 +170,7 @@ static NSDate *gPurchaseStartedAt = nil;
             finished = YES;
         }
         gPurchaseStartedAt = nil;
-        NSLog(@"[AppPro] purchase %@: %@", ok ? @"ok" : @"fail", message);
+        ADLog(@"[AppPro] purchase %@: %@", ok ? @"ok" : @"fail", message);
         if (completion) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 if (completion) completion(ok, message);
@@ -185,7 +189,7 @@ static NSDate *gPurchaseStartedAt = nil;
             @"productType=C&price=0&salableAdamId=%@&pricingParameters=pricingParameter"
             @"&clientBuyId=1&installed=0&trolled=1", adamId];
     }
-    NSLog(@"[AppPro] 发起请求 adamId=%@ appExtVrsId=%lld", adamId, versionId);
+    ADLog(@"[AppPro] 发起请求 adamId=%@ appExtVrsId=%lld", adamId, versionId);
 
     NSDictionary *offerDict = @{ @"buyParams": offerString };
     NSDictionary *itemDict  = @{ @"_itemOffer": adamId };
@@ -257,7 +261,7 @@ static NSDate *gPurchaseStartedAt = nil;
                     clientContext = [contextClass performSelector:ctxSel];
 #pragma clang diagnostic pop
                 }
-                if (!clientContext) NSLog(@"[AppPro] SKUIClientContext.defaultContext 为空");
+                if (!clientContext) ADLog(@"[AppPro] SKUIClientContext.defaultContext 为空");
 
                 SEL performSel = NSSelectorFromString(@"_performPurchases:hasBundlePurchase:withClientContext:completionBlock:");
                 if (![center respondsToSelector:performSel]) {
@@ -266,9 +270,9 @@ static NSDate *gPurchaseStartedAt = nil;
                 }
                 typedef void (*ADPerformFn)(id, SEL, id, BOOL, id, id);
                 ADPerformFn performFn = (ADPerformFn)[center methodForSelector:performSel];
-
-                performFn(center, performSel, purchases, NO, clientContext, ^(id result) {
-                    NSLog(@"[AppPro] 购买回调: %@", result);
+                // 私有接口可能把 block 存起来，显式 copy 到堆上再传
+                void (^purchaseCompletion)(id) = [^(id result) {
+                    ADLog(@"[AppPro] 购买回调: %@", result);
                     if ([result isKindOfClass:[NSError class]]) {
                         NSError *error = (NSError *)result;
                         finish(NO, [NSString stringWithFormat:
@@ -277,14 +281,15 @@ static NSDate *gPurchaseStartedAt = nil;
                         return;
                     }
                     finish(YES, @"已向 App Store 提交下载请求");
-                });
+                } copy];
+                performFn(center, performSel, purchases, NO, clientContext, purchaseCompletion);
             } @catch (NSException *exception) {
-                NSLog(@"[AppPro] 购买流程异常: %@", exception);
+                ADLog(@"[AppPro] 购买流程异常: %@", exception);
                 finish(NO, exception.reason ?: @"购买流程异常");
             }
         });
     } @catch (NSException *exception) {
-        NSLog(@"[AppPro] 构造请求异常: %@", exception);
+        ADLog(@"[AppPro] 构造请求异常: %@", exception);
         finish(NO, exception.reason ?: @"构造请求异常");
     }
 }
@@ -312,12 +317,12 @@ static NSDate *gPurchaseStartedAt = nil;
     [NSTimer scheduledTimerWithTimeInterval:10 repeats:YES block:^(NSTimer *timer) {
         NSString *installed = [self installedVersionAtBundleURL:bundleURL];
         if ([installed isEqualToString:targetVersion]) {
-            NSLog(@"[AppPro] 已降到 %@", installed);
+            ADLog(@"[AppPro] 已降到 %@", installed);
             [timer invalidate];
             return;
         }
         if (--ticks <= 0) {
-            NSLog(@"[AppPro] 60 秒未见安装（当前 %@，目标 %@）", installed, targetVersion);
+            ADLog(@"[AppPro] 60 秒未见安装（当前 %@，目标 %@）", installed, targetVersion);
             [timer invalidate];
         }
     }];

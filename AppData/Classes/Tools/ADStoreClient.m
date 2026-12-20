@@ -34,7 +34,25 @@ static long long ADStoreLongLong(id value) {
                            bundleID:(NSString *)bundleID
                               cache:(NSMutableDictionary<NSString *, NSNumber *> *)cache
                          completion:(void (^)(unsigned long long))completion;
+- (void)fetchVersionsForTrackID:(unsigned long long)trackID
+                    startSource:(ADStoreSource)startSource
+                     completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion;
+- (void)trySources:(NSArray<NSNumber *> *)order
+           atIndex:(NSUInteger)index
+           trackID:(unsigned long long)trackID
+         lastError:(NSString *)lastError
+        completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion;
+- (void)fetchVersionsFromSingleSource:(ADStoreSource)source
+                              trackID:(unsigned long long)trackID
+                           completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion;
 @end
+
+static NSMutableDictionary<NSString *, NSNumber *> *ADStoreTrackIDCache(void) {
+    static NSMutableDictionary<NSString *, NSNumber *> *cache = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{ cache = [NSMutableDictionary dictionary]; });
+    return cache;
+}
 
 @implementation ADStoreClient
 
@@ -101,30 +119,58 @@ static long long ADStoreLongLong(id value) {
                       completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
     unsigned long long trackID = itemID.length ? strtoull(itemID.UTF8String, NULL, 10) : 0;
     if ([self isValidTrackID:trackID]) {
-        if (self.source == ADStoreSourceAgzy) {
-            [self fetchVersionsFromAgzyForTrackID:trackID completion:^(NSArray<ADStoreVersion *> *versions, NSString *error) {
-                if (versions.count) {
-                    self.usedSourceName = @"agzy";
-                    if (completion) completion(versions, nil);
-                    return;
-                }
-                // agzy 挂了退 bilin / iosdump
-                [self fetchVersionsFromSource:ADStoreSourceBilin trackID:trackID fallback:YES completion:completion];
-            }];
-            return;
-        }
-        [self fetchVersionsFromSource:self.source trackID:trackID fallback:YES completion:completion];
+        [self fetchVersionsForTrackID:trackID startSource:self.source completion:completion];
         return;
     }
 
     // 本机取不到 trackId（侧载/巨魔/系统代理异常）时，用 iTunes 查询兜底
     [self resolveTrackIDForBundleID:bundleID completion:^(unsigned long long resolved) {
         if (![self isValidTrackID:resolved]) {
-            if (completion) completion(@[], @"取不到 App Store ID，无法查询版本");
+            if (completion) completion(@[], @"取不到 App Store ID，查询不到版本");
             return;
         }
-        [self fetchVersionsFromSource:self.source trackID:resolved fallback:YES completion:completion];
+        [self fetchVersionsForTrackID:resolved startSource:self.source completion:completion];
     }];
+}
+
+/// 从当前源起按序试满三个源，每个源只请求一次
+- (void)fetchVersionsForTrackID:(unsigned long long)trackID
+                    startSource:(ADStoreSource)startSource
+                     completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
+    NSMutableArray<NSNumber *> *order = [NSMutableArray arrayWithCapacity:3];
+    for (NSInteger i = 0; i < 3; i++) {
+        [order addObject:@((startSource + i) % 3)];
+    }
+    [self trySources:order atIndex:0 trackID:trackID lastError:nil completion:completion];
+}
+
+- (void)trySources:(NSArray<NSNumber *> *)order
+           atIndex:(NSUInteger)index
+           trackID:(unsigned long long)trackID
+         lastError:(NSString *)lastError
+        completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
+    if (index >= order.count) {
+        if (completion) completion(@[], lastError.length ? lastError : @"无历史版本");
+        return;
+    }
+    ADStoreSource source = (ADStoreSource)order[index].integerValue;
+    NSString *sourceName = source == ADStoreSourceIosDump ? @"iosdump" : (source == ADStoreSourceAgzy ? @"agzy" : @"bilin");
+
+    void (^handle)(NSArray<ADStoreVersion *> *, NSString *) = ^(NSArray<ADStoreVersion *> *versions, NSString *error) {
+        if (versions.count) {
+            self.usedSourceName = sourceName;
+            if (completion) completion(versions, nil);
+            return;
+        }
+        NSString *nextError = lastError.length ? lastError : (error.length ? error : @"无历史版本");
+        [self trySources:order atIndex:index + 1 trackID:trackID lastError:nextError completion:completion];
+    };
+
+    if (source == ADStoreSourceAgzy) {
+        [self fetchVersionsFromAgzyForTrackID:trackID completion:handle];
+    } else {
+        [self fetchVersionsFromSingleSource:source trackID:trackID completion:handle];
+    }
 }
 
 - (void)fetchVersionsFromAgzyForTrackID:(unsigned long long)trackID
@@ -160,7 +206,7 @@ static long long ADStoreLongLong(id value) {
                 if (!versions.count) failure = @"无历史版本";
             }
         } @catch (NSException *exception) {
-            NSLog(@"[AppPro] agzy parse failed: %@", exception);
+            ADLog(@"[AppPro] agzy parse failed: %@", exception);
             failure = @"数据解析失败";
         }
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -170,10 +216,10 @@ static long long ADStoreLongLong(id value) {
     [task resume];
 }
 
-- (void)fetchVersionsFromSource:(ADStoreSource)source
-                        trackID:(unsigned long long)trackID
-                       fallback:(BOOL)fallback
-                     completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
+/// 单个 GET 源（bilin / iosdump），不做回退，回退由 trySources: 统一调度
+- (void)fetchVersionsFromSingleSource:(ADStoreSource)source
+                              trackID:(unsigned long long)trackID
+                           completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion {
     NSURL *url = [self URLForSource:source trackID:trackID];
     if (!url) {
         if (completion) completion(@[], @"无效的应用 ID");
@@ -184,63 +230,33 @@ static long long ADStoreLongLong(id value) {
         NSArray *versions = nil;
         NSString *failure = nil;
         @try {
-        NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
-
-        if (error) {
-            failure = error.localizedDescription.length ? error.localizedDescription : @"网络错误";
-        } else if (status >= 400) {
-            failure = [NSString stringWithFormat:@"HTTP %ld", (long)status];
-        } else {
-            id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
-            if (![json isKindOfClass:[NSDictionary class]]) {
-                failure = @"接口返回异常";
+            NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+            if (error) {
+                failure = error.localizedDescription.length ? error.localizedDescription : @"网络错误";
+            } else if (status >= 400) {
+                failure = [NSString stringWithFormat:@"HTTP %ld", (long)status];
             } else {
-                NSInteger code = (NSInteger)ADStoreLongLong(json[@"code"]);
-                NSArray *rows = json[@"data"];
-                if (code != 200) {
-                    failure = [NSString stringWithFormat:@"接口错误 %ld", (long)code];
-                } else if ([rows isKindOfClass:[NSArray class]]) {
-                    versions = [self parseRows:rows];
+                id json = data.length ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
+                if (![json isKindOfClass:[NSDictionary class]]) {
+                    failure = @"接口返回异常";
+                } else {
+                    NSInteger code = (NSInteger)ADStoreLongLong(json[@"code"]);
+                    NSArray *rows = json[@"data"];
+                    if (code != 200) {
+                        failure = [NSString stringWithFormat:@"接口错误 %ld", (long)code];
+                    } else if ([rows isKindOfClass:[NSArray class]]) {
+                        versions = [self parseRows:rows];
+                    }
                 }
             }
-        }
         } @catch (NSException *exception) {
-            NSLog(@"[AppPro] history parse failed: %@", exception);
+            ADLog(@"[AppPro] history parse failed: %@", exception);
             versions = nil;
             failure = @"数据解析失败";
         }
 
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (versions.count) {
-                // 只记录本次实际使用的接口，不改用户设置
-                self.usedSourceName = (source == ADStoreSourceIosDump ? @"iosdump" : @"bilin");
-                if (completion) completion(versions, nil);
-                return;
-            }
-
-            // 当前接口没数据：依次换下一个（0→1→2→0）
-            if (fallback) {
-                ADStoreSource next = (source + 1) % 3;
-                NSString *carried = failure;
-                void (^finish)(NSArray *, NSString *) = ^(NSArray *fallbackVersions, NSString *fallbackError) {
-                    if (completion) completion(fallbackVersions, carried.length ? carried : fallbackError);
-                };
-                if (next == ADStoreSourceAgzy) {
-                    [self fetchVersionsFromAgzyForTrackID:trackID completion:^(NSArray<ADStoreVersion *> *versions, NSString *error) {
-                        if (versions.count) {
-                            self.usedSourceName = @"agzy";
-                            finish(versions, nil);
-                        } else {
-                            finish(@[], error);
-                        }
-                    }];
-                } else {
-                    // fallback 继续为 YES，直到三个源都试完
-                    [self fetchVersionsFromSource:next trackID:trackID fallback:(next != source) completion:finish];
-                }
-            } else if (completion) {
-                completion(@[], failure.length ? failure : @"无历史版本");
-            }
+            if (completion) completion(versions, versions.count ? nil : (failure.length ? failure : @"无历史版本"));
         });
     }];
     [task resume];
@@ -251,15 +267,20 @@ static long long ADStoreLongLong(id value) {
     return trackID >= 10000ULL && trackID <= 999999999999ULL;
 }
 
-- (void)resolveTrackIDForBundleID:(NSString *)bundleID completion:(void (^)(unsigned long long))completion {
-    static NSMutableDictionary<NSString *, NSNumber *> *cache = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{ cache = [NSMutableDictionary dictionary]; });
+- (unsigned long long)cachedTrackIDForBundleID:(NSString *)bundleID {
+    if (!bundleID.length) return 0;
+    NSMutableDictionary<NSString *, NSNumber *> *cache = ADStoreTrackIDCache();
+    NSNumber *cached = nil;
+    @synchronized (cache) { cached = cache[bundleID]; }
+    return cached ? cached.unsignedLongLongValue : 0;
+}
 
+- (void)resolveTrackIDForBundleID:(NSString *)bundleID completion:(void (^)(unsigned long long))completion {
     if (!bundleID.length) {
         if (completion) completion(0);
         return;
     }
+    NSMutableDictionary<NSString *, NSNumber *> *cache = ADStoreTrackIDCache();
     NSNumber *cached = nil;
     @synchronized (cache) { cached = cache[bundleID]; }
     if (cached) {
@@ -304,7 +325,7 @@ static long long ADStoreLongLong(id value) {
                 }
             }
         } @catch (NSException *exception) {
-            NSLog(@"[AppPro] itunes lookup failed: %@", exception);
+            ADLog(@"[AppPro] itunes lookup failed: %@", exception);
         }
 
         if (trackID) {
@@ -345,7 +366,7 @@ static long long ADStoreLongLong(id value) {
             NSString *candidate = ADStoreString(row[key]);
             if (!candidate.length) continue;
             NSString *lower = candidate.lowercaseString;
-            if ([lower hasPrefix:@"http://"] || [lower hasPrefix:@"https://"]) {
+            if ([lower hasPrefix:@"https://"]) {
                 version.downloadURL = candidate;
                 break;
             }
@@ -365,7 +386,9 @@ static long long ADStoreLongLong(id value) {
     NSURL *url = [NSURL URLWithString:version.downloadURL];
     if (!url || !url.scheme.length || !url.host.length) return nil;
     NSString *scheme = url.scheme.lowercaseString;
-    if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) return nil;
+    if (![scheme isEqualToString:@"https"]) return nil;
+    if (url.user.length || url.password.length) return nil;
+    if (url.port && url.port.integerValue != 443) return nil;
     return url;
 }
 

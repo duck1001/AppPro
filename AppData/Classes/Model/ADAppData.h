@@ -88,8 +88,11 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 
 - (NSArray <NSDictionary *> *)getPermissions;
 /// 重置该 App 的全部权限（逐个 TCC 服务 + kTCCServiceAll 兜底）
-/// 返回 0 = 全部成功；>0 = 有失败项；-1 = 拿不到 App 的 bundle
+/// 返回 0 = 全部成功；>0 = 有失败项；-1 = 拿不到 App 的 bundle 或 TCC 不可用
 - (NSInteger)resetAllAppPermissions;
+
+/// 异步版：TCC / 定位权限在后台队列处理，主线程只等结果，不卡 SpringBoard
+- (void)resetAllAppPermissionsWithCompletion:(void (^)(NSInteger failures))completion;
 
 #pragma mark - Reset App
 - (void)getAppUsageDirectorySizeWithCompletion:(void(^)(NSString *formattedSize))completion;

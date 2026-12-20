@@ -240,7 +240,8 @@ typedef NS_ENUM(NSInteger, ADActionKind) {
                         }];
                     }
                 }];
-                
+
+
                 // Reset Permissions
                 [actionsBar addItemWithTitle:@"重置权限"
                                       detail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count]
@@ -253,20 +254,21 @@ typedef NS_ENUM(NSInteger, ADActionKind) {
                             [weakActionsBar setItemEnabled:NO atIndex:itemIndex];
                             [weakActionsBar showLoadingIndicatorForItemAtIndex:itemIndex];
                             [weakActionsBar setDetail:@"重置中..." forItemAtIndex:itemIndex];
-                            NSInteger failures = [self.appData resetAllAppPermissions];
-                            [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
-                            [weakActionsBar setItemEnabled:YES atIndex:itemIndex];
-                            [self endAction:ADActionResetPermissions];
-                            if (failures < 0) {
-                                [weakActionsBar setDetail:@"失败" forItemAtIndex:itemIndex];
-                                [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeError];
-                                return;
-                            }
-                            [weakActionsBar setDetail:(failures == 0 ? @"已重置" : @"部分失败") forItemAtIndex:itemIndex];
-                            [[UINotificationFeedbackGenerator new] notificationOccurred:(failures == 0 ? UINotificationFeedbackTypeSuccess : UINotificationFeedbackTypeWarning)];
-                            DISPATCH_AFTER(0.6, {
-                               [weakActionsBar setDetail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count] forItemAtIndex:itemIndex];
-                            });
+                            [self.appData resetAllAppPermissionsWithCompletion:^(NSInteger failures) {
+                                [weakActionsBar hideLoadingIndicatorForItemAtIndex:itemIndex];
+                                [weakActionsBar setItemEnabled:YES atIndex:itemIndex];
+                                [self endAction:ADActionResetPermissions];
+                                if (failures < 0) {
+                                    [weakActionsBar setDetail:@"失败" forItemAtIndex:itemIndex];
+                                    [[UINotificationFeedbackGenerator new] notificationOccurred:UINotificationFeedbackTypeError];
+                                    return;
+                                }
+                                [weakActionsBar setDetail:(failures == 0 ? @"已重置" : @"部分失败") forItemAtIndex:itemIndex];
+                                [[UINotificationFeedbackGenerator new] notificationOccurred:(failures == 0 ? UINotificationFeedbackTypeSuccess : UINotificationFeedbackTypeWarning)];
+                                DISPATCH_AFTER(0.6, {
+                                   [weakActionsBar setDetail:[NSString stringWithFormat:@"%td",[self.appData getPermissions].count] forItemAtIndex:itemIndex];
+                                });
+                            }];
                         }];
                     }
                 }];
@@ -625,15 +627,20 @@ typedef NS_ENUM(NSInteger, ADActionKind) {
 #pragma mark - 卸载 / 删除
 
 - (void)confirmUninstall {
-    NSString *name = self.appData.name ?: @"该应用";
-    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"是否删除 %@", name]
-                                                                   message:@"应用和数据会一并删除"
-                                                            preferredStyle:UIAlertControllerStyleAlert];
-    [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
-        [self performUninstall];
-    }]];
-    [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [self.dataViewController presentViewController:alert animated:YES completion:nil];
+    if (self.dataViewController.presentedViewController) return;
+    // 上下文菜单选中后菜单还在收起，等一拍再弹确认框，别撞 present 动画
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (self.dataViewController.presentedViewController) return;
+        NSString *name = self.appData.name ?: @"该应用";
+        UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:@"是否删除 %@", name]
+                                                                       message:@"应用和数据会一并删除"
+                                                                preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+            [self performUninstall];
+        }]];
+        [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [self.dataViewController presentViewController:alert animated:YES completion:nil];
+    });
 }
 
 - (void)performUninstall {
@@ -644,7 +651,7 @@ typedef NS_ENUM(NSInteger, ADActionKind) {
         self.uninstalling = NO;
         [self endAction:ADActionUninstall];
         if (!success) {
-            [self showConfirmationAlertWithTitle:@"卸载失败" message:@"系统拒绝，TrollStore 应用请在 TrollStore 内卸载。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
+            [self showConfirmationAlertWithTitle:@"卸载失败" message:@"系统未执行卸载；TrollStore 应用可在 TrollStore 内重试。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
             return;
         }
         // 图标一消失就收面板，不再固定等 0.5 秒

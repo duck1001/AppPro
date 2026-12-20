@@ -15,11 +15,21 @@
 #import "ADHelper.h"
 #import "ADSettings.h"
 
+#import <os/log.h>
+
 #ifdef DEBUG
     #define NSLog(...)          NSLog(@"[AppData]: %@", [NSString stringWithFormat:__VA_ARGS__])
 #else
     #define NSLog(...)
 #endif
+
+/// 正式包也能按设置里的「调试日志」开关输出，走 os_log，不受上面的 NSLog 宏影响
+#define ADLog(fmt, ...) do { \
+    if ([ADSettings debugLoggingEnabled]) { \
+        NSString *_adLogMessage = [NSString stringWithFormat:fmt, ##__VA_ARGS__]; \
+        os_log(OS_LOG_DEFAULT, "%{public}@", _adLogMessage); \
+    } \
+} while (0)
 
 #define ASYNC(...)              dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ __VA_ARGS__; })
 #define ASYNC_MAIN(...)         dispatch_async(dispatch_get_main_queue(), ^{ __VA_ARGS__ })

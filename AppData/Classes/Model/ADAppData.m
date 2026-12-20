@@ -16,6 +16,30 @@
 #import <Foundation/Foundation.h>
 
 
+/// iTunesMetadata.plist 可能在 .app 里，也可能在 .app 上一层的容器目录（App Store 安装的都在上一层）
+static NSDictionary *ADITunesMetadataForBundleURL(NSURL *bundleURL) {
+    if (![bundleURL isKindOfClass:[NSURL class]] || !bundleURL.path.length) return nil;
+    NSArray<NSString *> *paths = @[
+        [bundleURL.path stringByAppendingPathComponent:@"iTunesMetadata.plist"],
+        [[bundleURL.path stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"iTunesMetadata.plist"],
+    ];
+    for (NSString *path in paths) {
+        NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:path];
+        if ([metadata isKindOfClass:[NSDictionary class]]) return metadata;
+    }
+    return nil;
+}
+
+/// CLLocationManager 的私有类方法统一回主线程调用（后台队列里 dispatch_sync 过去）
+static void ADResetLocationPermissionsForBundle(NSString *bundleIdentifier) {
+    if (!bundleIdentifier.length) return;
+    void (^block)(void) = ^{
+        [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusNotDetermined forBundleIdentifier:bundleIdentifier];
+    };
+    if ([NSThread isMainThread]) block();
+    else dispatch_sync(dispatch_get_main_queue(), block);
+}
+
 @interface LSApplicationWorkspace : NSObject
 + (instancetype)defaultWorkspace;
 - (BOOL)uninstallApplication:(NSString *)bundleIdentifier withOptions:(id)options;
@@ -228,7 +252,7 @@
         if (i - start >= 8) {
             NSString *rest = [path substringFromIndex:i];
             if ([rest hasPrefix:@"/Applications/"] || [rest hasPrefix:@"/var/jb/Applications/"]) {
-                NSLog(@"[AppPro] %@ 判定为 jbroot 受管应用（路径特征匹配）", path);
+                ADLog(@"[AppPro] %@ 判定为 jbroot 受管应用（路径特征匹配）", path);
                 return ADAppInstallTypeSystem;
             }
         }
@@ -274,9 +298,8 @@
     NSString *receipt = [path stringByAppendingPathComponent:@"_MASReceipt/receipt"];
     if (path.length && [manager fileExistsAtPath:receipt]) return ADAppInstallTypeAppStore;
 
-    NSString *metadata = [path stringByAppendingPathComponent:@"iTunesMetadata.plist"];
-    BOOL hasMetadata = path.length && [manager fileExistsAtPath:metadata];
-    if (hasMetadata && self.appStoreVendable) return ADAppInstallTypeAppStore;
+    NSDictionary *metadata = ADITunesMetadataForBundleURL(self.bundleURL);
+    if (metadata && self.appStoreVendable) return ADAppInstallTypeAppStore;
 
     if (self.appStoreVendable) return ADAppInstallTypeAppStore;
 
@@ -375,14 +398,11 @@
 - (NSString *)storeItemID {
     unsigned long long itemID = 0;
 
-    // 1) App Store 安装的 App 里一定有 iTunesMetadata.plist
-    if (self.bundleURL.path.length) {
-        NSString *metadataPath = [self.bundleURL.path stringByAppendingPathComponent:@"iTunesMetadata.plist"];
-        NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:metadataPath];
-        if ([metadata isKindOfClass:[NSDictionary class]]) {
-            itemID = [[metadata objectForKey:@"itemId"] unsignedLongLongValue];
-            if (!itemID) itemID = [[metadata objectForKey:@"itemID"] unsignedLongLongValue];
-        }
+    // 1) App Store 安装的 App 一定有 iTunesMetadata.plist（bundle 内或上一层容器目录）
+    NSDictionary *metadata = ADITunesMetadataForBundleURL(self.bundleURL);
+    if (metadata) {
+        itemID = [[metadata objectForKey:@"itemId"] unsignedLongLongValue];
+        if (!itemID) itemID = [[metadata objectForKey:@"itemID"] unsignedLongLongValue];
     }
 
     // 2) LSApplicationProxy
@@ -400,14 +420,18 @@
 - (void)uninstallApp:(void (^)(BOOL))completion {
     NSString *bundleID = self.bundleIdentifier;
     NSURL *bundleURL = self.bundleURL;
+    NSURL *dataURL = self.dataContainerURL;
     ADAppInstallType type = self.installType;
 
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // 卸载走 XPC 到 installd，放后台队列，别卡 SpringBoard 主线程
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         BOOL ok = NO;
 
         // 系统应用直接拒绝
         if (type == ADAppInstallTypeSystem) {
-            if (completion) completion(NO);
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(NO);
+            });
             return;
         }
 
@@ -424,23 +448,39 @@
                 ADUninstallFn function = (ADUninstallFn)[workspace methodForSelector:uninstallSel];
                 if (function) ok = function(workspace, uninstallSel, bundleID, nil);
             }
-            // 巨魔应用系统卸载失败时，退回到直接删 bundle + 数据容器
+            // 巨魔应用系统卸载失败时，退回到直接删 bundle + 整层容器目录 + 数据容器
             if (!ok && type == ADAppInstallTypeTrollStore) {
                 NSFileManager *manager = [NSFileManager defaultManager];
                 if (bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0) {
                     ok = [manager removeItemAtURL:bundleURL error:NULL];
                 }
-                if (ok && self.dataContainerURL.path.length) {
-                    [manager removeItemAtURL:self.dataContainerURL error:NULL];
+                if (ok) {
+                    NSString *containerDir = bundleURL.path.stringByDeletingLastPathComponent;
+                    if ([containerDir containsString:@"/var/containers/Bundle/Application/"]) {
+                        [manager removeItemAtPath:containerDir error:NULL];
+                    }
+                    if (dataURL.path.length) {
+                        [manager removeItemAtURL:dataURL error:NULL];
+                    }
+                    // 直接删文件后让 LaunchServices 重建记录，图标才会跟着消失
+                    Class workspaceClass2 = NSClassFromString(@"LSApplicationWorkspace");
+                    id ws = [workspaceClass2 respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass2 performSelector:@selector(defaultWorkspace)] : nil;
+                    SEL rebuildSel = NSSelectorFromString(@"rebuildApplicationDatabasesForSystem:internal:");
+                    if (ws && [ws respondsToSelector:rebuildSel]) {
+                        typedef void (*ADRebuildFn)(id, SEL, BOOL, BOOL);
+                        ADRebuildFn rebuild = (ADRebuildFn)[ws methodForSelector:rebuildSel];
+                        if (rebuild) rebuild(ws, rebuildSel, NO, YES);
+                    }
                 }
             }
         } @catch (NSException *exception) {
-            NSLog(@"[AppPro] uninstall failed: %@", exception);
+            ADLog(@"[AppPro] uninstall failed: %@", exception);
             ok = NO;
         }
 
-        // 卸载成功后系统会自行刷新图标，这里不再触碰 App 数据对象
-        if (completion) completion(ok);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(ok);
+        });
     });
 }
 
@@ -551,13 +591,29 @@
     return failures;
 }
 
+- (void)resetAllAppPermissionsWithCompletion:(void (^)(NSInteger))completion {
+    NSString *bundleID = self.bundleIdentifier;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        SBSApplicationTerminationAssertionRef assertion = SBSApplicationTerminationAssertionCreateWithError(NULL, bundleID, 1, NULL);
+        NSInteger failures = [self _resetAllAppPermissions];
+        if (assertion) SBSApplicationTerminationAssertionInvalidate(assertion);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(failures);
+        });
+    });
+}
+
 /// 逐个服务重置：iOS 16 上 kTCCServiceAll 不一定被 tccd 接受，逐个服务最稳。
-/// 返回失败项数；-1 表示 bundle 构造失败。
+/// 返回失败项数；-1 表示 bundle 构造失败或 TCC 符号缺失。
 - (NSInteger)_resetAllAppPermissions {
+    if (!ADTCCIsAvailable()) {
+        ADLog(@"[AppPro] 重置权限失败：TCC 符号未加载");
+        return -1;
+    }
     NSURL *bundleURL = self.appProxy.bundleURL ?: self.bundleURL;
     CFBundleRef bundle = bundleURL ? CFBundleCreate(kCFAllocatorDefault, (__bridge CFURLRef)bundleURL) : NULL;
     if (!bundle) {
-        NSLog(@"[AppPro] 重置权限失败：拿不到 %@ 的 bundle", self.bundleIdentifier);
+        ADLog(@"[AppPro] 重置权限失败：拿不到 %@ 的 bundle", self.bundleIdentifier);
         return -1;
     }
 
@@ -591,19 +647,19 @@
         int result = TCCAccessResetForBundle(service, bundle);
         if (result != 0) {
             failed++;
-            NSLog(@"[AppPro] TCC reset 失败 %@ -> %d", service, result);
+            ADLog(@"[AppPro] TCC reset 失败 %@ -> %d", service, result);
         }
     }
     // 再补一次全量重置，覆盖列表外的服务
     int allResult = TCCAccessResetForBundle(kTCCServiceAll, bundle);
     if (allResult != 0) {
-        NSLog(@"[AppPro] TCC reset 全部失败 -> %d（已逐项失败 %td 项）", allResult, failed);
+        ADLog(@"[AppPro] TCC reset 全部失败 -> %d（已逐项失败 %td 项）", allResult, failed);
     }
 
     CFRelease(bundle);
 
-    // 定位权限不在 TCC 的服务表里，单独清
-    [CLLocationManager setAuthorizationStatusByType:kCLAuthorizationStatusNotDetermined forBundleIdentifier:self.bundleIdentifier];
+    // 定位权限不在 TCC 的服务表里，单独清（内部保证回主线程）
+    ADResetLocationPermissionsForBundle(self.bundleIdentifier);
 
     return failed;
 }

@@ -10,7 +10,7 @@
 
 @interface ADDataPresentationController ()
 @property (nonatomic, strong) UIView *dimmingView;
-@property (nonatomic, assign) ADDataPresentationConfiguration *configuration;
+@property (nonatomic, strong) ADDataPresentationConfiguration *configuration;
 @end
 
 @implementation ADDataPresentationController

@@ -16,7 +16,12 @@ static CFArrayRef (*TCCAccessCopyInformationForBundle_Ptr)(CFBundleRef);
 
 
 int TCCAccessResetForBundle(NSString *service, CFBundleRef bundle) {
-    return TCCAccessResetForBundle_Ptr ? TCCAccessResetForBundle_Ptr(service, bundle) : 0;
+    if (!TCCAccessResetForBundle_Ptr) return -1;
+    return TCCAccessResetForBundle_Ptr(service, bundle);
+}
+
+BOOL ADTCCIsAvailable(void) {
+    return TCCAccessResetForBundle_Ptr != NULL && TCCAccessCopyInformationForBundle_Ptr != NULL;
 }
 
 NSArray<NSDictionary *> *TCCAccessCopyInformationForBundle(CFBundleRef bundle) {

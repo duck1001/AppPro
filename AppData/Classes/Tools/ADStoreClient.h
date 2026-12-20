@@ -36,6 +36,12 @@ typedef NS_ENUM(NSInteger, ADStoreSource) {
 /// 清掉上次实际使用的源（切换 App 时调用）
 - (void)resetSessionState;
 
+/// 已解析过的 App Store trackId（0 表示还没解析出来）
+- (unsigned long long)cachedTrackIDForBundleID:(NSString *)bundleID;
+
+/// 用 iTunes lookup 解析 trackId，结果会缓存（主线程回调）
+- (void)resolveTrackIDForBundleID:(NSString *)bundleID completion:(void (^)(unsigned long long trackID))completion;
+
 /// bundleID: 用于 bilin 接口；itemID: 用于 iosdump 接口（App Store 数字 ID）
 /// 第三源：app.agzy.cn（POST appid=%lld）
 - (void)fetchVersionsFromAgzyForTrackID:(unsigned long long)trackID

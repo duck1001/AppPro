@@ -11,13 +11,16 @@
 #import "ADTitleSectionHeaderView.h"
 #import "ADMainDataSource.h"
 #import "ADMoreDataSource.h"
+#import "ADLiquidGlassView.h"
 #import <objc/runtime.h>
 
-@interface ADDataViewController () <UIGestureRecognizerDelegate>
+@interface ADDataViewController ()
 
 @property (nonatomic, strong) ADDataPresentationManager *presentationManager;
 
 @property (nonatomic, strong) UIVisualEffectView *contentView;
+/// 液态玻璃覆盖层：高光描边、折射、流动光泽
+@property (nonatomic, strong) ADLiquidGlassView *glassOverlay;
 
 @property (nonatomic, strong) UIImageView *iconImageView;
 @property (nonatomic, strong) UIButton *nameLabel;
@@ -41,6 +44,8 @@
 @property (nonatomic, strong) id switcherObserver;
 /// 正在关闭，防止重复 dismiss
 @property (nonatomic, assign) BOOL isDismissing;
+/// 关闭动画进行中又进来的 completion，等真正收完一起回调
+@property (nonatomic, strong) NSMutableArray *pendingDismissCompletions;
 
 + (void)presentControllerFromSBIconView:(SBIconView *)iconView
                        bundleIdentifier:(NSString *)expectedBundleID
@@ -54,6 +59,19 @@
                           retry:(NSInteger)retry;
 
 @end
+
+/// 只在 App 切换器真正开始出现时关面板；旋转、收起、取消类通知一律不理会
+static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
+    if (![name isKindOfClass:[NSString class]]) return NO;
+    if (![name containsString:@"Switcher"]) return NO;
+    for (NSString *blocked in @[@"Rotate", @"Dismiss", @"WillEnd", @"Cancel", @"DidEnd", @"Failed"]) {
+        if ([name containsString:blocked]) return NO;
+    }
+    for (NSString *token in @[@"WillBegin", @"BeginTransition", @"WillPresent", @"DidAppear", @"WillAppear"]) {
+        if ([name containsString:token]) return YES;
+    }
+    return NO;
+}
 
 @implementation ADDataViewController
 
@@ -146,7 +164,7 @@
         UIImage *image = function([UIImage class], selector, bundleID, 0, [UIScreen mainScreen].scale);
         if ([image isKindOfClass:[UIImage class]]) return image;
     } @catch (NSException *exception) {
-        NSLog(@"[AppPro] app icon lookup failed: %@", exception);
+        ADLog(@"[AppPro] app icon lookup failed: %@", exception);
     }
     return nil;
 }
@@ -331,25 +349,19 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor clearColor];
-    
-    UITapGestureRecognizer *tapGesture = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(dismiss)];
-    tapGesture.delegate = self;
-    [self.view addGestureRecognizer:tapGesture];
-    
-    UISwipeGestureRecognizer *swipeUpDownGesture = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(dismiss)];
-    swipeUpDownGesture.delegate = self;
-    [swipeUpDownGesture setDirection:UISwipeGestureRecognizerDirectionDown | UISwipeGestureRecognizerDirectionUp];
-    [self.view addGestureRecognizer:swipeUpDownGesture];
-    
+
+    // 面板外点击 / 滑动关闭由 dimmingView 处理；面板内的手势全部留给表格与滑页
     self.screenEdgeGesture = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(screenEdgeSwiped:)];
     if (self.view.semanticContentAttribute == UISemanticContentAttributeForceRightToLeft) {
         self.screenEdgeGesture.edges = UIRectEdgeRight;
     } else {
         self.screenEdgeGesture.edges = UIRectEdgeLeft;
     }
+}
 
-    // 上滑进多任务 / 切到别的 App 时把面板收起来，别浮在 App 切换器上；
-    // 这里只在面板可见期间监听，离开时移除，避免长期占着 SpringBoard 的通知总线
+- (void)viewWillAppear:(BOOL)animated {
+    [super viewWillAppear:animated];
+    [ADAppearance.sharedInstance updateSystemInterfaceStyle:self.traitCollection.userInterfaceStyle];
 }
 
 /// 面板可见期间盯住所有通知：凡是 SpringBoard 的 Switcher 切换（上滑进多任务）就收起面板。
@@ -364,9 +376,7 @@
         __strong typeof(weakSelf) self = weakSelf;
         if (!self) return;
         NSString *name = note.name;
-        if (![name isKindOfClass:[NSString class]]) return;
-        if (![name containsString:@"Switcher"]) return;
-        if (!([name containsString:@"Will"] || [name containsString:@"Begin"] || [name containsString:@"DidAppear"])) return;
+        if (!ADShouldDismissForSwitcherNotification(name)) return;
         [self dismissAppDataControllerAnimated:YES completion:nil];
     }];
 }
@@ -387,11 +397,6 @@
     [self stopSwitcherObservation];
 }
 
-- (void)frontmostAppChanged:(NSNotification *)notification {
-    if (!self.presentingViewController) return;
-    [self dismissAppDataControllerAnimated:YES completion:nil];
-}
-
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
@@ -405,45 +410,34 @@
 }
 
 - (void)dismissAppDataControllerAnimated:(BOOL)animated completion:(void(^)())completion {
-    // 通知和手势可能同时触发，重复 dismiss 会互相打断
-    if (self.isDismissing) return;
+    // 通知和手势可能同时触发，重复 dismiss 会互相打断；
+    // 但后进来的 completion 要留着，等这次收完一起回调，否则新面板不会弹
+    if (self.isDismissing) {
+        if (completion) {
+            if (!self.pendingDismissCompletions) self.pendingDismissCompletions = [NSMutableArray array];
+            [self.pendingDismissCompletions addObject:[completion copy]];
+        }
+        return;
+    }
     self.isDismissing = YES;
     if (self.dockDismissed) {
         self.dockDismissed = NO;
         [self.class presentFloatingDockIfNeeded];
     }
-    [self dismissViewControllerAnimated:animated completion:completion];
+    NSArray *pending = [self.pendingDismissCompletions copy];
+    self.pendingDismissCompletions = nil;
+    __weak typeof(self) weakSelf = self;
+    [self dismissViewControllerAnimated:animated completion:^{
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (strongSelf) strongSelf.pendingDismissCompletions = nil;
+        if (completion) completion();
+        for (void (^block)(void) in pending) block();
+    }];
 }
 
 /// 当前被隐藏的来源图标（面板开着时该图标保持不可见）
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
     return UIInterfaceOrientationMaskPortrait;
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
-    // 表格滚动 与 关闭手势并存；实际接管与否看 shouldReceiveTouch 里的滚动位置判断
-    return YES;
-}
-
-- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
-    UIView *touchView = touch.view;
-
-    // 点按：面板内一律不关
-    if ([gestureRecognizer isKindOfClass:[UITapGestureRecognizer class]] &&
-        touchView && [touchView isDescendantOfView:self.contentView]) {
-        return NO;
-    }
-
-    // 面板内的滑动全部让给表格滚动，不再参与关闭；
-    // 关闭方式 = 面板外遮罩点按 / 面板外区域上下滑 / 右上角关闭键
-    if (touchView && [touchView isDescendantOfView:self.contentView]) {
-        if ([gestureRecognizer isKindOfClass:[UISwipeGestureRecognizer class]]) return NO;
-    }
-
-    if ([touchView isKindOfClass:NSClassFromString(@"UITableViewCellContentView")]) {
-        return NO;
-    }
-    return YES;
 }
 
 - (void)configureViewWithAppData {
@@ -480,6 +474,7 @@
     self.contentView.translatesAutoresizingMaskIntoConstraints = NO;
     self.contentView.clipsToBounds = YES;
     self.contentView.layer.cornerRadius = 22;
+    if (@available(iOS 13.0, *)) self.contentView.layer.cornerCurve = kCALayerCornerCurveContinuous;
     self.contentView.layer.maskedCorners = kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner;
     [self.view addSubview:self.contentView];
     [self.contentView.topAnchor constraintEqualToAnchor:self.view.topAnchor].active = YES;
@@ -497,6 +492,16 @@
     [containerView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor].active = YES;
 
     [self addSubviewsToContainer:containerView];
+
+    // 液态玻璃覆盖层：放在最上层但不拦触摸
+    self.glassOverlay = [[ADLiquidGlassView alloc] initWithCornerRadius:22];
+    self.glassOverlay.translatesAutoresizingMaskIntoConstraints = NO;
+    self.glassOverlay.darkStyle = [ADAppearance.sharedInstance isDarkStyle];
+    [self.contentView addSubview:self.glassOverlay];
+    [self.glassOverlay.topAnchor constraintEqualToAnchor:self.contentView.topAnchor].active = YES;
+    [self.glassOverlay.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor].active = YES;
+    [self.glassOverlay.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor].active = YES;
+    [self.glassOverlay.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor].active = YES;
 }
 
 - (void)addSubviewsToContainer:(UIView *)containerView {
@@ -604,6 +609,9 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self layoutTableViews];
+
+    [ADAppearance.sharedInstance updateSystemInterfaceStyle:self.traitCollection.userInterfaceStyle];
+    self.glassOverlay.darkStyle = [ADAppearance.sharedInstance isDarkStyle];
     
     // Apply blur effect to contentView —— 样式没变就绝对不要重设，
     // 每次赋值都会让 UIVisualEffectView 重建 backdrop，表现出来就是闪一下透明
@@ -636,6 +644,8 @@
     [super traitCollectionDidChange:collection];
     // 只有外观真的变了才重载，否则正在进行的"清除中…"状态会被重置
     if (!collection || collection.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
+        [ADAppearance.sharedInstance updateSystemInterfaceStyle:self.traitCollection.userInterfaceStyle];
+        self.glassOverlay.darkStyle = [ADAppearance.sharedInstance isDarkStyle];
         [self.view setNeedsLayout];
         [self.tableView reloadData];
         [self.moreTableView reloadData];

@@ -52,7 +52,7 @@
         
         self.direction = ADDataPresentationDirectionBottom;
         
-        self.dimmingViewBackgroundColor = [UIColor colorWithWhite:0.f alpha:0.3f];
+        self.dimmingViewBackgroundColor = [UIColor colorWithWhite:0.f alpha:0.18f];
     }
     return self;
 }

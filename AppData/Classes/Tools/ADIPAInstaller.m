@@ -10,6 +10,7 @@
 #import "ADHelper.h"
 
 static NSString *const kADIPADownloadDirectory = @"AppProDownload";
+static const unsigned long long kADIPAMaxDownloadBytes = 2ULL * 1024 * 1024 * 1024;
 
 @interface ADIPAInstaller () <NSURLSessionDownloadDelegate>
 
@@ -52,12 +53,12 @@ static NSString *const kADIPADownloadDirectory = @"AppProDownload";
                completion:(void (^)(BOOL, NSString *))completion {
 
     if (![url isKindOfClass:[NSURL class]]) {
-        if (completion) completion(NO, @"安装包地址无效（只接受 http/https）");
+        if (completion) completion(NO, @"安装包地址无效（只接受 https）");
         return;
     }
     NSString *scheme = url.scheme.lowercaseString;
-    if (![scheme isEqualToString:@"http"] && ![scheme isEqualToString:@"https"]) {
-        if (completion) completion(NO, @"安装包地址无效（只接受 http/https）");
+    if (![scheme isEqualToString:@"https"]) {
+        if (completion) completion(NO, @"安装包地址无效（只接受 https）");
         return;
     }
 
@@ -141,6 +142,14 @@ static NSString *const kADIPADownloadDirectory = @"AppProDownload";
  totalBytesWritten:(int64_t)totalBytesWritten
 totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
 
+    // 已写字节先查：服务端不给 Content-Length 时 totalBytesExpectedToWrite 为 -1，也要能拦住超大包
+    if ((unsigned long long)totalBytesWritten > kADIPAMaxDownloadBytes
+        || (totalBytesExpectedToWrite > 0 && (unsigned long long)totalBytesExpectedToWrite > kADIPAMaxDownloadBytes)) {
+        self.failureMessage = @"安装包超过 2GB 上限，已取消下载";
+        [downloadTask cancel];
+        return;
+    }
+    if (self.failureMessage.length) { [downloadTask cancel]; return; }
     if (totalBytesExpectedToWrite <= 0) {
         [self reportProgress:-1];
         return;
@@ -175,9 +184,15 @@ didFinishDownloadingToURL:(NSURL *)location {
     }
 
     NSDictionary *attributes = [manager attributesOfItemAtPath:destination error:nil];
-    if ([attributes fileSize] < 1024) {
+    unsigned long long fileSize = [attributes fileSize];
+    if (fileSize < 1024) {
         [manager removeItemAtPath:destination error:nil];
         self.failureMessage = @"下载到的文件不是有效的安装包";
+        return;
+    }
+    if (fileSize > kADIPAMaxDownloadBytes) {
+        [manager removeItemAtPath:destination error:nil];
+        self.failureMessage = @"安装包超过 2GB 上限，已丢弃";
         return;
     }
 
@@ -187,7 +202,7 @@ didFinishDownloadingToURL:(NSURL *)location {
 - (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
     if (error) {
         if (error.code == NSURLErrorCancelled) {
-            [self finish:NO message:@"已取消"];
+            [self finish:NO message:self.failureMessage.length ? self.failureMessage : @"已取消"];
             return;
         }
         [self finish:NO message:error.localizedDescription.length ? error.localizedDescription : @"下载失败"];
@@ -200,10 +215,11 @@ didFinishDownloadingToURL:(NSURL *)location {
 
     NSString *path = self.downloadedPath;
     NSString *bundleID = self.installingBundleID;
+    NSString *targetVersion = self.targetVersion;
     [self reportProgress:0.95];
 
-    // 解包 + 安装交给 ADHelper（内部自己切后台/主线程）
-    [ADHelper installIPAAtPath:path completion:^(BOOL success, NSString *message) {
+    // 解包 + 身份校验 + 安装交给 ADHelper（内部自己切后台/主线程）
+    [ADHelper installIPAAtPath:path bundleID:bundleID version:targetVersion completion:^(BOOL success, NSString *message) {
         [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
         if (!success) {
             NSString *detail = message.length ? message : @"安装失败";

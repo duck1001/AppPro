@@ -9,17 +9,24 @@
 #import "ADZipArchive.h"
 
 #import <dlfcn.h>
+#include <sys/stat.h>
 
 @interface LSApplicationWorkspace : NSObject
 + (instancetype)defaultWorkspace;
 - (BOOL)installApplication:(NSURL *)appBundleURL withOptions:(NSDictionary *)options;
 @end
 
+@interface LSApplicationWorkspace (ADOpenURL)
+- (BOOL)openURL:(NSURL *)url withOptions:(NSDictionary *)options;
+- (BOOL)openSensitiveURL:(NSURL *)url withOptions:(NSDictionary *)options;
+@end
+
 @interface ADHelper ()
-@property (nonatomic, strong) NSBundle *resoucesBundle;
+@property (nonatomic, strong) NSBundle *resourcesBundle;
 
 + (NSURL *)URLWithScheme:(NSString *)scheme path:(NSString *)encodedPath;
 + (void)openCandidateURLs:(NSArray<NSURL *> *)urls atIndex:(NSUInteger)index fromController:(UIViewController *)controller;
++ (BOOL)openURLViaApplicationWorkspace:(NSURL *)url;
 + (void)showOpenDirectoryFailureFromController:(UIViewController *)controller;
 @end
 
@@ -49,8 +56,9 @@
 + (NSArray<NSString *> *)jbrootPaths {
     static NSArray *cached;
     static NSDate *cachedAt;
-    // 同一次运行里 10 秒内复用（重启后 dylib 会重载，静态变量归零，不存在跨重启脏缓存）
-    if (cached && cachedAt && -[cachedAt timeIntervalSinceNow] > -10) return cached;
+    // 同一次运行里 10 秒内复用；超过 10 秒重新扫
+    NSTimeInterval elapsed = cachedAt ? -[cachedAt timeIntervalSinceNow] : 0;
+    if (cached && cachedAt && elapsed < 10) return cached;
 
     NSMutableArray *roots = [NSMutableArray array];
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -118,11 +126,14 @@
     __strong static ADHelper *_sharedInstance = nil;
     dispatch_once(&p, ^{
         _sharedInstance = [[self alloc] init];
-        // Create resources bundle
-        NSString *jbroot = @"/";
-        if ([[NSFileManager defaultManager] fileExistsAtPath:@"/var/jb"]) jbroot = @"/var/jb";
+        // Create resources bundle：RootHide 的 jbroot 是随机段，先走 dladdr 反推，再退 /var/jb 与根目录
+        NSString *jbroot = [self primaryJBRoot];
+        if (!jbroot.length) {
+            jbroot = [[NSFileManager defaultManager] fileExistsAtPath:@"/var/jb"] ? @"/var/jb" : @"/";
+        }
         NSString *resPath = [jbroot stringByAppendingPathComponent:@"Library/Application Support/AppData/Resources.bundle"];
-        _sharedInstance.resoucesBundle = [NSBundle bundleWithPath:resPath];
+        _sharedInstance.resourcesBundle = [NSBundle bundleWithPath:resPath];
+        ADLog(@"[AppPro] resources bundle: %@", resPath);
     });
     return _sharedInstance;
 }
@@ -130,7 +141,7 @@
 #pragma mark - Resources
 
 + (UIImage *)imageNamed:(NSString *)imageName {
-    return [UIImage imageNamed:imageName inBundle:ADHelper.sharedInstance.resoucesBundle];
+    return [UIImage imageNamed:imageName inBundle:ADHelper.sharedInstance.resourcesBundle];
 }
 
 #pragma mark - Helpers
@@ -173,10 +184,31 @@
     }
     [[UIApplication sharedApplication] openURL:candidate options:@{} completionHandler:^(BOOL success) {
         if (success) return;
+        if ([self openURLViaApplicationWorkspace:candidate]) return;
         dispatch_async(dispatch_get_main_queue(), ^{
             [self openCandidateURLs:urls atIndex:index + 1 fromController:controller];
         });
     }];
+}
+
+/// SpringBoard 里 UIApplication openURL 可能被挡下，退回私有工作区接口再试一次
++ (BOOL)openURLViaApplicationWorkspace:(NSURL *)url {
+    Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+    id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
+    if (!workspace) return NO;
+    for (NSString *name in @[@"openURL:withOptions:", @"openSensitiveURL:withOptions:"]) {
+        SEL sel = NSSelectorFromString(name);
+        if (![workspace respondsToSelector:sel]) continue;
+        typedef BOOL (*ADOpenURLFn)(id, SEL, NSURL *, NSDictionary *);
+        ADOpenURLFn fn = (ADOpenURLFn)[workspace methodForSelector:sel];
+        if (!fn) continue;
+        @try {
+            if (fn(workspace, sel, url, @{})) return YES;
+        } @catch (NSException *exception) {
+            ADLog(@"[AppPro] workspace openURL failed: %@", exception);
+        }
+    }
+    return NO;
 }
 
 + (NSURL *)URLWithScheme:(NSString *)scheme path:(NSString *)encodedPath {
@@ -186,7 +218,7 @@
 
 + (void)showOpenDirectoryFailureFromController:(UIViewController *)controller {
     NSString *selected = [ADSettings titleForFileManager:[ADSettings fileManager]];
-    NSString *message = [NSString stringWithFormat:@"需要安装 %@ 才能打开所选目录（也可以在 App Pro 设置里切换 Filza / Fila）。", selected];
+    NSString *message = [NSString stringWithFormat:@"未能用 %@ 打开该目录。\n\n确认已安装对应的文件管理器，或在 App Pro 设置里切换 Filza / Fila。", selected];
     dispatch_async(dispatch_get_main_queue(), ^{
         UIViewController *host = controller ?: [self topViewController];
         if (!host) return;
@@ -421,14 +453,17 @@
         @try {
             if (function(workspace, installSel, appURL, options)) return YES;
         } @catch (NSException *exception) {
-            NSLog(@"[AppPro] install threw: %@", exception);
+            ADLog(@"[AppPro] install threw: %@", exception);
         }
     }
     if (errorMessage) *errorMessage = @"installd 拒绝安装";
     return NO;
 }
 
-+ (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL, NSString *))completion {
++ (void)installIPAAtPath:(NSString *)path
+                bundleID:(NSString *)bundleID
+                 version:(NSString *)version
+              completion:(void (^)(BOOL, NSString *))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         void (^finish)(BOOL, NSString *) = ^(BOOL ok, NSString *message) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -444,35 +479,74 @@
         NSString *workDir = [NSTemporaryDirectory() stringByAppendingPathComponent:@"AppProIPA"];
         NSFileManager *manager = [NSFileManager defaultManager];
         [manager removeItemAtPath:workDir error:nil];
-        [manager createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:nil];
-
-        NSError *unzipError = nil;
-        BOOL extracted = [ADZipArchive extractArchiveAtPath:path toDirectory:workDir error:&unzipError];
-
-        NSString *payload = [workDir stringByAppendingPathComponent:@"Payload"];
-        NSString *appPath = nil;
-        for (NSString *item in [manager contentsOfDirectoryAtPath:payload error:nil]) {
-            if ([[item pathExtension].lowercaseString isEqualToString:@"app"]) {
-                appPath = [payload stringByAppendingPathComponent:item];
-                break;
-            }
-        }
-        if (!appPath) {
-            [manager removeItemAtPath:workDir error:nil];
-            NSString *message = unzipError.localizedDescription.length
-                ? unzipError.localizedDescription
-                : (extracted ? @"安装包里没有 Payload/*.app" : @"解包失败");
-            finish(NO, message);
+        NSError *dirError = nil;
+        if (![manager createDirectoryAtPath:workDir withIntermediateDirectories:YES attributes:nil error:&dirError]) {
+            finish(NO, dirError.localizedDescription.length ? dirError.localizedDescription : @"创建解包目录失败");
             return;
         }
 
-        dispatch_async(dispatch_get_main_queue(), ^{
-            NSString *reason = nil;
-            BOOL ok = [self installAppBundleAtPath:appPath error:&reason];
-            // 装完把解包出来的整份 App 删掉，别把 tmp 撑爆
-            [[NSFileManager defaultManager] removeItemAtPath:workDir error:nil];
-            finish(ok, reason);
-        });
+        NSError *unzipError = nil;
+        BOOL extracted = [ADZipArchive extractArchiveAtPath:path toDirectory:workDir error:&unzipError];
+        if (!extracted) {
+            [manager removeItemAtPath:workDir error:nil];
+            finish(NO, unzipError.localizedDescription.length ? unzipError.localizedDescription : @"解包失败");
+            return;
+        }
+
+        NSString *payload = [workDir stringByAppendingPathComponent:@"Payload"];
+        NSMutableArray<NSString *> *appPaths = [NSMutableArray array];
+        for (NSString *item in [manager contentsOfDirectoryAtPath:payload error:nil]) {
+            if ([[item pathExtension].lowercaseString isEqualToString:@"app"]) {
+                [appPaths addObject:[payload stringByAppendingPathComponent:item]];
+            }
+        }
+        if (appPaths.count != 1) {
+            [manager removeItemAtPath:workDir error:nil];
+            finish(NO, appPaths.count ? @"安装包里 Payload 含多个 .app" : @"安装包里没有 Payload/*.app");
+            return;
+        }
+        NSString *appPath = appPaths.firstObject;
+
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[appPath stringByAppendingPathComponent:@"Info.plist"]];
+        if (![info isKindOfClass:[NSDictionary class]]) {
+            [manager removeItemAtPath:workDir error:nil];
+            finish(NO, @"安装包缺少 Info.plist");
+            return;
+        }
+        NSString *actualBundleID = [info[@"CFBundleIdentifier"] isKindOfClass:[NSString class]] ? info[@"CFBundleIdentifier"] : nil;
+        NSString *actualVersion = [info[@"CFBundleShortVersionString"] isKindOfClass:[NSString class]] ? info[@"CFBundleShortVersionString"] : nil;
+        if (!actualVersion.length && [info[@"CFBundleVersion"] isKindOfClass:[NSString class]]) actualVersion = info[@"CFBundleVersion"];
+
+        // 身份校验：接口下发的 ipa 必须就是当前面板的 App，且版本与所选一致
+        if (bundleID.length && ![actualBundleID isEqualToString:bundleID]) {
+            [manager removeItemAtPath:workDir error:nil];
+            finish(NO, [NSString stringWithFormat:@"安装包身份不匹配：期望 %@，实际 %@", bundleID, actualBundleID ?: @"未知"]);
+            return;
+        }
+        if (version.length && actualVersion.length && ![actualVersion isEqualToString:version]) {
+            [manager removeItemAtPath:workDir error:nil];
+            finish(NO, [NSString stringWithFormat:@"安装包版本不匹配：期望 %@，实际 %@", version, actualVersion]);
+            return;
+        }
+
+        NSString *executable = [info[@"CFBundleExecutable"] isKindOfClass:[NSString class]] ? info[@"CFBundleExecutable"] : nil;
+        if (executable.length) {
+            NSString *execPath = [appPath stringByAppendingPathComponent:executable];
+            if (![manager fileExistsAtPath:execPath]) {
+                [manager removeItemAtPath:workDir error:nil];
+                finish(NO, @"安装包缺少主可执行文件");
+                return;
+            }
+            // zip 里没带权限位时 writeToFile 落盘是 0644，主二进制补 0755
+            chmod(execPath.fileSystemRepresentation, 0755);
+        }
+
+        ADLog(@"[AppPro] IPA 校验通过 %@ %@ -> %@", actualBundleID, actualVersion, path);
+        NSString *reason = nil;
+        BOOL ok = [self installAppBundleAtPath:appPath error:&reason];
+        // 装完把解包出来的整份 App 删掉，别把 tmp 撑爆
+        [manager removeItemAtPath:workDir error:nil];
+        finish(ok, ok ? [NSString stringWithFormat:@"已安装 %@ %@", actualBundleID ?: @"", actualVersion ?: @""] : (reason ?: @"安装失败"));
     });
 }
 
@@ -535,6 +609,15 @@
     NSString *path = [bundleURL isKindOfClass:[NSURL class]] ? bundleURL.path : @"";
     for (NSString *prefix in @[@"/System/", @"/Applications/", @"/var/jb/Applications/"]) {
         if ([path hasPrefix:prefix]) return YES;
+    }
+    // RootHide 随机 jbroot：任意 .jbroot-XXXX 段紧跟 /Applications/ 的都算受管应用
+    NSRange jb = [path rangeOfString:@".jbroot-"];
+    if (jb.location != NSNotFound) {
+        NSRange apps = [path rangeOfString:@"/Applications/" options:0 range:NSMakeRange(jb.location, path.length - jb.location)];
+        if (apps.location != NSNotFound) return YES;
+    }
+    for (NSString *root in [self jbrootPaths]) {
+        if ([path hasPrefix:[root stringByAppendingPathComponent:@"/Applications/"]]) return YES;
     }
     return NO;
 }

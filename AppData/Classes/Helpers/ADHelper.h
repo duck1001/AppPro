@@ -34,7 +34,11 @@
 + (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger count, NSString *formattedSize))completion;
 
 /// 解包 .ipa 并原地覆盖安装（同一 bundle id，保留数据容器）
-+ (void)installIPAAtPath:(NSString *)path completion:(void (^)(BOOL success, NSString *errorMessage))completion;
+/// bundleID / version 会与解包出的 Info.plist 比对，不一致直接失败，不送进 installd
++ (void)installIPAAtPath:(NSString *)path
+                bundleID:(NSString *)bundleID
+                 version:(NSString *)version
+              completion:(void (^)(BOOL success, NSString *errorMessage))completion;
 
 /// 直接安装一个已解包的 .app
 + (BOOL)installAppBundleAtPath:(NSString *)appPath error:(NSString **)errorMessage;

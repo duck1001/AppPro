@@ -20,7 +20,7 @@ jobs:
       - name: Install tooling
         run: |
           brew update -q || true
-          brew install -q ldid xz dpkg || true
+          brew install -q ldid xz dpkg
           echo "$(brew --prefix)/bin" >> "$GITHUB_PATH"
           which ldid || true
           ldid -v | head -2 || true
@@ -54,6 +54,7 @@ jobs:
             SYSROOT="$SDKROOT" \
             ISYSROOT="$SDKROOT"
           ls -lh packages
+          dpkg-deb -I packages/*.deb | head -20
 
       - name: Upload deb
         if: always()
@@ -61,4 +62,4 @@ jobs:
         with:
           name: AppPro-deb
           path: packages/*.deb
-          if-no-files-found: warn
+          if-no-files-found: error

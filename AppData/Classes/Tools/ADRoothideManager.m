@@ -100,7 +100,8 @@
     // 长按菜单每个图标都会问一次，这里做 10 秒缓存，别每次都扫目录
     static BOOL cached = NO;
     static NSDate *cachedAt = nil;
-    if (cachedAt && -[cachedAt timeIntervalSinceNow] > -10) return cached;
+    NSTimeInterval elapsed = cachedAt ? -[cachedAt timeIntervalSinceNow] : 0;
+    if (cachedAt && elapsed < 10) return cached;
     cached = ([self writableConfigPath] != nil);
     cachedAt = [NSDate date];
     return cached;
@@ -126,37 +127,46 @@
 
 - (BOOL)setApp:(NSString *)bundleIdentifier blacklisted:(BOOL)blacklisted {
     if (bundleIdentifier.length == 0) return NO;
-    NSString *path = [self writableConfigPath];
-    if (!path) {
-        NSLog(@"[AppPro] 找不到 RootHide 配置目录，黑名单不可用");
-        return NO;
-    }
 
-    NSMutableDictionary *config = [[self readConfig] mutableCopy];
-    if (!config) config = [NSMutableDictionary dictionary];
-    NSMutableDictionary *appConfig = [config[@"appconfig"] mutableCopy];
-    if (!appConfig) appConfig = [NSMutableDictionary dictionary];
+    @synchronized (self) {
+        NSString *path = [self writableConfigPath];
+        if (!path) {
+            ADLog(@"[AppPro] 找不到 RootHide 配置目录，黑名单不可用");
+            return NO;
+        }
 
-    BOOL changed = ([appConfig[bundleIdentifier] boolValue] != blacklisted) || (appConfig[bundleIdentifier] == nil);
-    if (changed) {
-        appConfig[bundleIdentifier] = @(blacklisted);
+        NSMutableDictionary *config = [[self readConfig] mutableCopy];
+        if (!config) config = [NSMutableDictionary dictionary];
+        NSMutableDictionary *appConfig = [config[@"appconfig"] mutableCopy];
+        if (!appConfig) appConfig = [NSMutableDictionary dictionary];
+
+        BOOL currently = [appConfig[bundleIdentifier] boolValue];
+        if (currently == blacklisted) {
+            // 状态已经一致：不写盘，直接算成功
+            return YES;
+        }
+        if (blacklisted) {
+            appConfig[bundleIdentifier] = @YES;
+        } else {
+            [appConfig removeObjectForKey:bundleIdentifier];
+        }
         config[@"appconfig"] = appConfig;
-    }
-    if (config[@"appconfig"] == nil) config[@"appconfig"] = appConfig;
 
-    BOOL ok = [config writeToFile:path atomically:YES];
-    if (ok) {
+        BOOL ok = [config writeToFile:path atomically:YES];
+        if (!ok) {
+            ADLog(@"[AppPro] 黑名单写入失败 %@ -> %@", bundleIdentifier, blacklisted ? @"加入" : @"移出");
+            return NO;
+        }
         // 回读一次，确认真的落到磁盘（RootHide 读的是这个文件，写失败就等于没加）
         NSDictionary *written = [NSDictionary dictionaryWithContentsOfFile:path];
         BOOL persisted = [written[@"appconfig"][bundleIdentifier] boolValue];
-        NSLog(@"[AppPro] 黑名单 %@ -> %@，回读=%@", bundleIdentifier, blacklisted ? @"加入" : @"移出", persisted ? @"是" : @"否");
-        if (persisted != blacklisted) ok = NO;
-    }
-    if (ok) {
-        // 让 RootHide 重新读取配置
+        ADLog(@"[AppPro] 黑名单 %@ -> %@，回读=%@", bundleIdentifier, blacklisted ? @"加入" : @"移出", persisted ? @"是" : @"否");
+        if (persisted != blacklisted) return NO;
+
+        // 让 RootHide 重新读取配置（生效时机仍由 RootHide 决定）
         notify_post("com.roothide.reload");
+        return YES;
     }
-    return ok;
 }
 
 @end
