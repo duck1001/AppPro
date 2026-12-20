@@ -241,10 +241,10 @@ static UIUserInterfaceStyle gADShortcutStyleHint = UIUserInterfaceStyleUnspecifi
 /// 当前系统界面深浅：图标视图喂入的 hint 优先，再找前台窗口场景里真实生效的 window
 + (BOOL)isDarkInterfaceStyle {
     UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
+    UIApplication *app = [UIApplication sharedApplication];
     if (@available(iOS 13.0, *)) {
         style = gADShortcutStyleHint;
         if (style == UIUserInterfaceStyleUnspecified) {
-            UIApplication *app = [UIApplication sharedApplication];
             for (UIScene *scene in app.connectedScenes) {
                 if (![scene isKindOfClass:[UIWindowScene class]]) continue;
                 if (scene.activationState != UISceneActivationStateForegroundActive) continue;
