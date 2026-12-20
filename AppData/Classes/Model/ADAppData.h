@@ -19,6 +19,14 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
     ADAppInstallTypeTrollStore = 2, // 巨魔 / 侧载安装
 };
 
+/// 顶部右侧的来源徽标：App Store / Sileo / TrollStore
+typedef NS_ENUM(NSInteger, ADAppInstallSource) {
+    ADAppInstallSourceUnknown = 0,
+    ADAppInstallSourceAppStore = 1,
+    ADAppInstallSourceSileo = 2,
+    ADAppInstallSourceTrollStore = 3,
+};
+
 @interface ADAppData : NSObject
 
 @property (nonatomic, strong) SBIconView *iconView;
@@ -39,6 +47,13 @@ typedef NS_ENUM(NSInteger, ADAppInstallType) {
 - (NSString *)uninstallDetailText;
 /// 是否 jbroot 里由 Sileo/Zebra 安装的 deb 应用
 - (BOOL)isJailbreakApp;
+
+/// 安装来源（顶部右侧徽标）：jbroot deb → Sileo，_TrollStore → TrollStore，其余按 installType
+- (ADAppInstallSource)installSource;
+/// 来源图标资源名：AppStoreButton / SileoButton / TrollStoreButton；未知来源为 nil
+- (NSString *)installSourceIconName;
+/// 来源名称（无障碍标签 / 调试日志）
+- (NSString *)installSourceTitle;
 /// 是否提供降级：只有 App Store 安装的第三方应用可以，苹果官方（系统自带或商店装的）与巨魔一律不行
 @property (nonatomic, assign, readonly) BOOL isDowngradeable;
 

@@ -647,15 +647,24 @@ typedef NS_ENUM(NSInteger, ADActionKind) {
     if (self.uninstalling) return;
     if (![self beginAction:ADActionUninstall]) return;
     self.uninstalling = YES;
+
+    // 先收面板：不等 installd 返回，卸载在后台继续跑，手感立刻回来
+    [self.dataViewController dismiss];
+
     [self.appData uninstallApp:^(BOOL success) {
         self.uninstalling = NO;
         [self endAction:ADActionUninstall];
-        if (!success) {
-            [self showConfirmationAlertWithTitle:@"卸载失败" message:@"系统未执行卸载；TrollStore 应用可在 TrollStore 内重试。" confirmTitle:@"好" confirmStyle:UIAlertActionStyleCancel confirmHandler:nil];
-            return;
-        }
-        // 图标一消失就收面板，不再固定等 0.5 秒
-        [self.dataViewController dismiss];
+        if (success) return;
+        // 失败时面板已经收起，等收面板动画结束再从顶层弹提示
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.45 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UIViewController *host = [ADHelper topViewController];
+            if (!host || host.presentedViewController) return;
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"卸载失败"
+                                                                           message:@"系统未执行卸载；TrollStore 应用可在 TrollStore 内重试。"
+                                                                    preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+            [host presentViewController:alert animated:YES completion:nil];
+        });
     }];
 }
 

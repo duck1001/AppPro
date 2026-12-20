@@ -11,16 +11,14 @@
 #import "ADTitleSectionHeaderView.h"
 #import "ADMainDataSource.h"
 #import "ADMoreDataSource.h"
-#import "ADLiquidGlassView.h"
 #import <objc/runtime.h>
 
 @interface ADDataViewController ()
 
 @property (nonatomic, strong) ADDataPresentationManager *presentationManager;
 
-@property (nonatomic, strong) UIVisualEffectView *contentView;
-/// 液态玻璃覆盖层：高光描边、折射、流动光泽
-@property (nonatomic, strong) ADLiquidGlassView *glassOverlay;
+/// 面板根视图：原生不透明底色，跟随系统深浅色
+@property (nonatomic, strong) UIView *contentView;
 
 @property (nonatomic, strong) UIImageView *iconImageView;
 @property (nonatomic, strong) UIButton *nameLabel;
@@ -36,8 +34,6 @@
 @property (nonatomic, assign) BOOL isCopyingIdentifier;
 /// 防止切页动画期间再次触发，导致两张表状态错乱
 @property (nonatomic, assign) BOOL isSwitchingTableViews;
-/// 已经建好的模糊样式，避免每次布局都重建 UIVisualEffectView 造成闪白
-@property (nonatomic, assign) UIBlurEffectStyle appliedBlurStyle;
 
 @property (nonatomic, strong) UIScreenEdgePanGestureRecognizer *screenEdgeGesture;
 /// 面板可见期间的通配通知观察者（用来感知上滑进多任务）
@@ -440,9 +436,33 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     return UIInterfaceOrientationMaskPortrait;
 }
 
+/// 顶部右侧来源徽标：App Store 用模板图标跟随文字色，Sileo / TrollStore 用官方彩色图标
+- (void)updateInstallSourceButton {
+    ADAppInstallSource source = [self.appData installSource];
+    NSString *iconName = [self.appData installSourceIconName];
+    UIImage *image = iconName.length ? [ADHelper imageNamed:iconName] : nil;
+    if (!image) {
+        [self.appStoreButton setImage:nil forState:UIControlStateNormal];
+        self.appStoreButton.hidden = YES;
+        return;
+    }
+    if (source == ADAppInstallSourceAppStore) {
+        image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+        [self.appStoreButton setImage:image forState:UIControlStateNormal];
+        [self.appStoreButton setTintColor:[ADAppearance.sharedInstance secondaryTextColor]];
+        self.appStoreButton.userInteractionEnabled = YES;
+    } else {
+        image = [image imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal];
+        [self.appStoreButton setImage:image forState:UIControlStateNormal];
+        self.appStoreButton.userInteractionEnabled = NO;
+    }
+    self.appStoreButton.hidden = NO;
+    self.appStoreButton.accessibilityLabel = [NSString stringWithFormat:@"安装来源：%@", [self.appData installSourceTitle]];
+}
+
 - (void)configureViewWithAppData {
     self.iconImageView.image = self.appData.iconImage;
-    self.appStoreButton.hidden = ![self.appData hasAppStoreApp];
+    [self updateInstallSourceButton];
     
     if ([self.appData isApplication]) {
         NSString *customIconName = self.appData.customIconName;
@@ -468,12 +488,14 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
 }
 
 - (void)initializeViews {
-    self.appliedBlurStyle = [ADAppearance.sharedInstance blurEffectStyle];
-    self.contentView = [[UIVisualEffectView alloc] initWithEffect:[UIBlurEffect effectWithStyle:self.appliedBlurStyle]];
+    // 原生面板：不透明 systemBackground，深浅色由系统语义色自动切换
+    self.contentView = [[UIView alloc] init];
+    self.contentView.backgroundColor = [ADAppearance.sharedInstance panelBackgroundColor];
     self.contentView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.contentView.translatesAutoresizingMaskIntoConstraints = NO;
     self.contentView.clipsToBounds = YES;
-    self.contentView.layer.cornerRadius = 22;
+    // 顶部左右两个角再圆一点
+    self.contentView.layer.cornerRadius = 30;
     if (@available(iOS 13.0, *)) self.contentView.layer.cornerCurve = kCACornerCurveContinuous;
     self.contentView.layer.maskedCorners = kCALayerMaxXMinYCorner | kCALayerMinXMinYCorner;
     [self.view addSubview:self.contentView];
@@ -481,29 +503,17 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     [self.contentView.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor].active = YES;
     [self.contentView.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor].active = YES;
     [self.contentView.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor].active = YES;
-    
+
     UIView *containerView = [UIView new];
     containerView.backgroundColor = [UIColor clearColor];
     containerView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.contentView.contentView addSubview:containerView];
+    [self.contentView addSubview:containerView];
     [containerView.topAnchor constraintEqualToAnchor:self.contentView.topAnchor].active = YES;
     [containerView.bottomAnchor constraintEqualToAnchor:self.contentView.bottomAnchor].active = YES;
     [containerView.leadingAnchor constraintEqualToAnchor:self.contentView.leadingAnchor].active = YES;
     [containerView.trailingAnchor constraintEqualToAnchor:self.contentView.trailingAnchor].active = YES;
 
     [self addSubviewsToContainer:containerView];
-
-    // 液态玻璃覆盖层：放在最上层但不拦触摸
-    // UIVisualEffectView 只允许往它的 contentView 里加子视图，直接 addSubview 到 effect view 上会抛异常进安全模式
-    UIView *glassHost = self.contentView.contentView;
-    self.glassOverlay = [[ADLiquidGlassView alloc] initWithCornerRadius:22];
-    self.glassOverlay.translatesAutoresizingMaskIntoConstraints = NO;
-    self.glassOverlay.darkStyle = [ADAppearance.sharedInstance isDarkStyle];
-    [glassHost addSubview:self.glassOverlay];
-    [self.glassOverlay.topAnchor constraintEqualToAnchor:glassHost.topAnchor].active = YES;
-    [self.glassOverlay.bottomAnchor constraintEqualToAnchor:glassHost.bottomAnchor].active = YES;
-    [self.glassOverlay.leadingAnchor constraintEqualToAnchor:glassHost.leadingAnchor].active = YES;
-    [self.glassOverlay.trailingAnchor constraintEqualToAnchor:glassHost.trailingAnchor].active = YES;
 }
 
 - (void)addSubviewsToContainer:(UIView *)containerView {
@@ -613,15 +623,7 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     [self layoutTableViews];
 
     [ADAppearance.sharedInstance updateSystemInterfaceStyle:self.traitCollection.userInterfaceStyle];
-    self.glassOverlay.darkStyle = [ADAppearance.sharedInstance isDarkStyle];
-    
-    // Apply blur effect to contentView —— 样式没变就绝对不要重设，
-    // 每次赋值都会让 UIVisualEffectView 重建 backdrop，表现出来就是闪一下透明
-    UIBlurEffectStyle blurStyle = [ADAppearance.sharedInstance blurEffectStyle];
-    if (blurStyle != self.appliedBlurStyle) {
-        self.appliedBlurStyle = blurStyle;
-        self.contentView.effect = [UIBlurEffect effectWithStyle:blurStyle];
-    }
+    self.contentView.backgroundColor = [ADAppearance.sharedInstance panelBackgroundColor];
 
     // Apply text colors
     UIColor *primaryLabelColor = [ADAppearance.sharedInstance primaryTextColor];
@@ -647,7 +649,7 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     // 只有外观真的变了才重载，否则正在进行的"清除中…"状态会被重置
     if (!collection || collection.userInterfaceStyle != self.traitCollection.userInterfaceStyle) {
         [ADAppearance.sharedInstance updateSystemInterfaceStyle:self.traitCollection.userInterfaceStyle];
-        self.glassOverlay.darkStyle = [ADAppearance.sharedInstance isDarkStyle];
+        self.contentView.backgroundColor = [ADAppearance.sharedInstance panelBackgroundColor];
         [self.view setNeedsLayout];
         [self.tableView reloadData];
         [self.moreTableView reloadData];
@@ -669,9 +671,7 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     CGFloat y = self.iconImageView.frame.origin.y + self.iconImageView.frame.size.height + 15;
     UIView *container = self.tableView.superview;
     CGFloat bottom = container.bounds.size.height;
-    if ([container isKindOfClass:[UIVisualEffectView class]]) {
-        bottom = ((UIVisualEffectView *)container).contentView.bounds.size.height;
-    } else if (container.superview) {
+    if (container.superview) {
         bottom = MIN(bottom, container.superview.bounds.size.height);
     }
     CGRect frame = CGRectMake(0, y, container.bounds.size.width, bottom - y);
@@ -708,6 +708,8 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
 }
 
 - (void)didTapAppStoreButton:(UIButton *)button {
+    if ([self.appData installSource] != ADAppInstallSourceAppStore) return;
+    if (![self.appData hasAppStoreApp]) return;
     if (IS_IPAD) {
         [self dismissAppDataControllerAnimated:YES completion:^{
             [self.appData openInAppStore];

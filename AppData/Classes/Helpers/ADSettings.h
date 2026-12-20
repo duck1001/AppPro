@@ -17,7 +17,6 @@
 #define kShortcutClearCaches                                @"ShortcutClearCaches"
 #define kShortcutRootHide                                   @"ShortcutRootHide"
 #define kStoreSource                                        @"ADStoreSource"
-#define kDebugLogging                                       @"DebugLogging"
 
 /// 打开目录用的文件管理器：0 = Filza（默认），1 = Fila
 #define kFileManager                                        @"ADFileManager"
@@ -50,7 +49,6 @@ typedef NS_ENUM(NSInteger, ADFileManagerKind) {
 + (void)setStoreSource:(NSInteger)source;
 + (BOOL)shortcutClearCachesEnabled;
 + (BOOL)shortcutRootHideEnabled;
-+ (BOOL)debugLoggingEnabled;
 
 #pragma mark - 文件管理器
 + (ADFileManagerKind)fileManager;

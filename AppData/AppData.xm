@@ -63,6 +63,28 @@ static BOOL ADIsOwnShortcutType(id type) {
 
 %end
 
+#pragma mark - System Appearance Changed
+
+/// 系统深浅色切换后，把所有 App 的快捷菜单图标按新外观重烘焙一遍
+%hook UIWindow
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
+    %orig;
+    if (@available(iOS 13.0, *)) {
+        UIUserInterfaceStyle oldStyle = previousTraitCollection ? previousTraitCollection.userInterfaceStyle : UIUserInterfaceStyleUnspecified;
+        if (oldStyle == self.traitCollection.userInterfaceStyle) return;
+        static NSTimeInterval lastStyleRefresh = 0;
+        NSTimeInterval now = [NSDate date].timeIntervalSince1970;
+        if (now - lastStyleRefresh < 0.4) return;
+        lastStyleRefresh = now;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.15 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            [ADHelper refreshAllApplicationShortcutItems];
+        });
+    }
+}
+
+%end
+
 %end
 
 #pragma mark - ForceTouch Menu
@@ -157,13 +179,19 @@ static BOOL ADIsOwnShortcutType(id type) {
         while (root.presentedViewController) root = root.presentedViewController;
 
         void (^runClear)(void) = ^{
-            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total, unsigned long long bytes) {
+            [ADHelper clearCachesOfRunningApplicationsWithProgress:^(NSInteger done, NSInteger total, unsigned long long bytes, NSString *appName) {
                 [hud updateProgress:(total > 0 ? (CGFloat)done / (CGFloat)total : 1.0)];
-                [hud updateText:[ADHelper formattedBytes:bytes]];
+                if (appName.length) {
+                    [hud updateTitle:[NSString stringWithFormat:@"正在清理 %@", appName]];
+                }
+                [hud updateDetail:[NSString stringWithFormat:@"已释放 %@ · %ld/%ld",
+                                   [ADHelper formattedBytes:bytes], (long)done, (long)total]];
             } completion:^(NSInteger count, unsigned long long bytes) {
                 [hud updateProgress:1.0];
-                [hud updateText:[NSString stringWithFormat:@"%@ · %ld 个", [ADHelper formattedBytes:bytes], (long)count]];
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.4 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                [hud updateTitle:@"清理完成"];
+                [hud updateDetail:[NSString stringWithFormat:@"共释放 %@ · %ld 个 App",
+                                    [ADHelper formattedBytes:bytes], (long)count]];
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.55 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     [hud dismissViewControllerAnimated:YES completion:nil];
                 });
             }];

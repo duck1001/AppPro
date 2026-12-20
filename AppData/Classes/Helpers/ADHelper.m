@@ -230,21 +230,49 @@
     });
 }
 
+/// 当前系统界面深浅（快捷菜单图标需要烘焙成对应颜色）
++ (BOOL)isDarkInterfaceStyle {
+    UIUserInterfaceStyle style = UIUserInterfaceStyleUnspecified;
+    if (@available(iOS 13.0, *)) {
+        style = [UITraitCollection currentTraitCollection].userInterfaceStyle;
+        if (style == UIUserInterfaceStyleUnspecified) {
+            style = [UIScreen mainScreen].traitCollection.userInterfaceStyle;
+        }
+        if (style == UIUserInterfaceStyleUnspecified) {
+            for (UIWindow *window in [UIApplication sharedApplication].windows) {
+                if (window.isKeyWindow) { style = window.traitCollection.userInterfaceStyle; break; }
+            }
+        }
+    }
+    if (style == UIUserInterfaceStyleUnspecified) {
+        // 老系统按浅色处理
+        return NO;
+    }
+    return style == UIUserInterfaceStyleDark;
+}
+
+/// 把模板图（SF Symbol / bundle 图标）按当前深浅色染成白/黑，再转 PNG 交给快捷菜单
++ (NSData *)pngDataForTintedShortcutImage:(UIImage *)image {
+    if (!image) return nil;
+    UIColor *tint = [self isDarkInterfaceStyle] ? [UIColor whiteColor] : [UIColor blackColor];
+    UIImage *tinted = [image imageWithTintColor:tint renderingMode:UIImageRenderingModeAlwaysOriginal];
+    return tinted ? UIImagePNGRepresentation(tinted) : nil;
+}
+
 + (SBSApplicationShortcutItem *)applicationShortcutItem {
     SBSApplicationShortcutItem *shortcutItem = [[NSClassFromString(@"SBSApplicationShortcutItem") alloc] init];
     shortcutItem.localizedTitle = @"App Pro";
     shortcutItem.type = kSBApplicationShortcutItemType;
     
     NSData *imageData = nil;
+    BOOL dark = [self isDarkInterfaceStyle];
+    UIImage *sourceImage = nil;
     if (@available(iOS 13, *)) {
-        if ([UITraitCollection currentTraitCollection].userInterfaceStyle == UIUserInterfaceStyleDark) {
-            imageData = UIImagePNGRepresentation([[self imageNamed:@"AppDataIconWhite"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]);
-        } else {
-            imageData = UIImagePNGRepresentation([[self imageNamed:@"AppDataIcon"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]);
-        }
+        sourceImage = [self imageNamed:(dark ? @"AppDataIconWhite" : @"AppDataIcon")];
     } else {
-        imageData = UIImagePNGRepresentation([[self imageNamed:@"AppDataIcon12"] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]);
+        sourceImage = [self imageNamed:@"AppDataIcon12"];
     }
+    imageData = [self pngDataForTintedShortcutImage:sourceImage];
     if (imageData) {
         SBSApplicationShortcutCustomImageIcon *iconImage = [[NSClassFromString(@"SBSApplicationShortcutCustomImageIcon") alloc] initWithImagePNGData:imageData];
         [shortcutItem setIcon:iconImage];
@@ -276,8 +304,8 @@
 
 #pragma mark - 运行中 App 缓存清理
 
-+ (NSArray *)runningApplicationContainers {
-    NSMutableArray *items = [NSMutableArray array];
++ (NSArray<NSDictionary *> *)runningApplicationTargets {
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
 
     Class controllerClass = NSClassFromString(@"SBApplicationController");
     id controller = [controllerClass respondsToSelector:@selector(sharedInstance)] ? [controllerClass performSelector:@selector(sharedInstance)] : nil;
@@ -322,7 +350,12 @@
                 }
                 if (systemApp) continue;
 
-                [items addObject:container];
+                NSString *displayName = nil;
+                @try {
+                    if ([app respondsToSelector:@selector(displayName)]) displayName = [app valueForKey:@"displayName"];
+                } @catch (NSException *exception) { displayName = nil; }
+                if (![displayName isKindOfClass:[NSString class]] || !displayName.length) displayName = bundleID;
+                [items addObject:@{@"container": container, @"name": displayName ?: bundleID ?: @""}];
             }
         }
     }
@@ -367,14 +400,14 @@
     return total;
 }
 
-+ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger, NSInteger, unsigned long long))progress
++ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger, NSInteger, unsigned long long, NSString *))progress
                                           completion:(void (^)(NSInteger, unsigned long long))completion {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray *containers = [self runningApplicationContainers];
-        NSInteger total = containers.count;
+        NSArray<NSDictionary *> *targets = [self runningApplicationTargets];
+        NSInteger total = targets.count;
         if (total == 0) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (progress) progress(0, 0, 0);
+                if (progress) progress(0, 0, 0, nil);
                 if (completion) completion(0, 0);
             });
             return;
@@ -387,7 +420,9 @@
         __block unsigned long long bytes = 0;
         NSObject *lock = [NSObject new];
 
-        for (NSURL *container in containers) {
+        for (NSDictionary *target in targets) {
+            NSURL *container = target[@"container"];
+            NSString *appName = target[@"name"] ?: @"";
             dispatch_group_async(group, queue, ^{
                 BOOL did = NO;
                 unsigned long long appBytes = 0;
@@ -404,8 +439,9 @@
                     bytes += appBytes;
                     NSInteger d = done, t = total;
                     unsigned long long b = bytes;
+                    NSString *name = [appName copy];
                     dispatch_async(dispatch_get_main_queue(), ^{
-                        if (progress) progress(d, t, b);
+                        if (progress) progress(d, t, b, name);
                     });
                 }
             });
@@ -569,7 +605,7 @@
     NSData *iconData = nil;
     if (@available(iOS 13.0, *)) {
         UIImage *image = [self sfSymbol:symbol pointSize:26];
-        if (image) iconData = UIImagePNGRepresentation(image);
+        if (image) iconData = [self pngDataForTintedShortcutImage:image];
     }
     if (iconData) {
         SBSApplicationShortcutCustomImageIcon *iconImage = [[NSClassFromString(@"SBSApplicationShortcutCustomImageIcon") alloc] initWithImagePNGData:iconData];
@@ -641,6 +677,48 @@
                                               symbol:(blacklisted ? @"shield.slash" : @"shield.lefthalf.filled")]];
     }
     return items;
+}
+
++ (void)refreshAllApplicationShortcutItems {
+    if (![ADSettings forceTouchMenuEnabled]) return;
+    Class controllerClass = NSClassFromString(@"SBApplicationController");
+    id controller = [controllerClass respondsToSelector:@selector(sharedInstance)] ? [controllerClass performSelector:@selector(sharedInstance)] : nil;
+    SEL allSel = NSSelectorFromString(@"allApplications");
+    if (!controller || ![controller respondsToSelector:allSel]) return;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Warc-performSelector-leaks"
+    id apps = [controller performSelector:allSel];
+#pragma clang diagnostic pop
+    if (![apps isKindOfClass:[NSArray class]]) return;
+
+    NSSet *ownTypes = [NSSet setWithObjects:kSBApplicationShortcutItemType,
+                       kSBApplicationShortcutClearCachesType,
+                       kSBApplicationShortcutBlacklistAddType,
+                       kSBApplicationShortcutBlacklistRemoveType, nil];
+
+    for (id app in (NSArray *)apps) {
+        @try {
+            NSString *bundleID = [app respondsToSelector:@selector(bundleIdentifier)] ? [app valueForKey:@"bundleIdentifier"] : nil;
+            if (![bundleID isKindOfClass:[NSString class]] || !bundleID.length) continue;
+            if (![app respondsToSelector:@selector(setDynamicApplicationShortcutItems:)]) continue;
+
+            NSArray *existing = [app respondsToSelector:NSSelectorFromString(@"dynamicApplicationShortcutItems")]
+                ? [app valueForKey:@"dynamicApplicationShortcutItems"] : nil;
+            NSMutableArray *merged = [NSMutableArray array];
+            if ([existing isKindOfClass:[NSArray class]]) {
+                for (id item in existing) {
+                    id type = nil;
+                    @try { if ([item respondsToSelector:@selector(type)]) type = [item valueForKey:@"type"]; } @catch (NSException *e) { type = nil; }
+                    if ([type isKindOfClass:[NSString class]] && [ownTypes containsObject:type]) continue;
+                    [merged addObject:item];
+                }
+            }
+            [merged addObjectsFromArray:[self applicationShortcutItemsForBundleIdentifier:bundleID]];
+            [app setValue:[merged copy] forKey:@"dynamicApplicationShortcutItems"];
+        } @catch (NSException *exception) {
+            ADLog(@"[AppPro] 刷新快捷菜单图标失败: %@", exception);
+        }
+    }
 }
 
 @end

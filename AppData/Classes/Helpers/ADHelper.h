@@ -29,7 +29,7 @@
 + (UIImage *)actionImage:(NSString *)symbolName fallback:(NSString *)fallbackName;
 
 /// 清理所有正在运行的 App 的 Library/Caches 与 tmp（带逐项进度）
-+ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger done, NSInteger total, unsigned long long bytes))progress
++ (void)clearCachesOfRunningApplicationsWithProgress:(void (^)(NSInteger done, NSInteger total, unsigned long long bytes, NSString *appName))progress
                                           completion:(void (^)(NSInteger count, unsigned long long bytes))completion;
 + (void)clearCachesOfRunningApplicationsWithCompletion:(void (^)(NSInteger count, NSString *formattedSize))completion;
 
@@ -51,6 +51,8 @@
 + (SBSApplicationShortcutItem *)applicationShortcutItem;
 + (NSArray *)applicationShortcutItems;
 + (NSArray *)applicationShortcutItemsForBundleIdentifier:(NSString *)bundleIdentifier;
+/// 深浅色切换后按当前外观重建所有 App 的快捷菜单图标
++ (void)refreshAllApplicationShortcutItems;
 + (NSString *)bundleIdentifierForIconView:(id)iconView;
 
 @end

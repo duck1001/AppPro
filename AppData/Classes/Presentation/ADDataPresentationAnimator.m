@@ -65,10 +65,10 @@
     // 只动 transform：frame 动画每帧都要重排整块表格，transform 交给合成器，稳得多
     CGAffineTransform offset = CGAffineTransformMakeTranslation(dismissedFrame.origin.x - presentedFrame.origin.x,
                                                                dismissedFrame.origin.y - presentedFrame.origin.y);
-    // 液态玻璃入场：平移 + 轻微缩放下沉，像一片玻璃被托起来
-    CGAffineTransform hiddenTransform = CGAffineTransformScale(offset, 0.97, 0.97);
+    // 原生面板入场：纯位移，不缩放
+    CGAffineTransform hiddenTransform = offset;
 
-    // 初始状态用无隐式动画的方式落位，避免核心动画给模糊层补一帧过渡
+    // 初始状态用无隐式动画的方式落位，避免核心动画给面板补一帧过渡
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
 
@@ -81,9 +81,6 @@
         view.transform = CGAffineTransformIdentity;
         view.alpha = 1.0;
     }
-
-    // 注意：面板里是 UIVisualEffectView，不能光栅化 —— 一旦 rasterize，
-    // backdrop 会被烘成一张不含模糊内容的位图，动画期间就会闪一下透明。
 
     [CATransaction commit];
 

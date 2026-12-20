@@ -49,7 +49,6 @@
         kAppearance:                @(ADAppearanceStyleAutomatic),
         kStoreSource:               @(0),
         kFileManager:               @(ADFileManagerKindFilza),
-        kDebugLogging:              @(NO),
     };
 }
 
@@ -101,11 +100,6 @@
     return value ? [defaults boolForKey:kShortcutRootHide] : YES;
 }
 
-+ (BOOL)debugLoggingEnabled {
-    NSUserDefaults *defaults = [[NSUserDefaults alloc] initWithSuiteName:@"com.milkway.apppro"];
-    id value = [defaults objectForKey:kDebugLogging];
-    return value ? [defaults boolForKey:kDebugLogging] : NO;
-}
 
 #pragma mark - File Manager
 

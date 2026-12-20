@@ -23,12 +23,10 @@
     #define NSLog(...)
 #endif
 
-/// 正式包也能按设置里的「调试日志」开关输出，走 os_log，不受上面的 NSLog 宏影响
+/// 调试日志默认生效，走 os_log，不受上面的 NSLog 宏影响
 #define ADLog(fmt, ...) do { \
-    if ([ADSettings debugLoggingEnabled]) { \
-        NSString *_adLogMessage = [NSString stringWithFormat:fmt, ##__VA_ARGS__]; \
-        os_log(OS_LOG_DEFAULT, "%{public}@", _adLogMessage); \
-    } \
+    NSString *_adLogMessage = [NSString stringWithFormat:fmt, ##__VA_ARGS__]; \
+    os_log(OS_LOG_DEFAULT, "%{public}@", _adLogMessage); \
 } while (0)
 
 #define ASYNC(...)              dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{ __VA_ARGS__; })

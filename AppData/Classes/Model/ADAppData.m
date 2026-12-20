@@ -345,6 +345,33 @@ static void ADResetLocationPermissionsForBundle(NSString *bundleIdentifier) {
     return NO;
 }
 
+- (ADAppInstallSource)installSource {
+    // 越狱包管理器（Sileo/Zebra）装在 jbroot 的 deb 应用
+    if ([self isJailbreakApp]) return ADAppInstallSourceSileo;
+    ADAppInstallType type = self.installType;
+    if (type == ADAppInstallTypeTrollStore) return ADAppInstallSourceTrollStore;
+    if (type == ADAppInstallTypeAppStore) return ADAppInstallSourceAppStore;
+    return ADAppInstallSourceUnknown;
+}
+
+- (NSString *)installSourceIconName {
+    switch ([self installSource]) {
+        case ADAppInstallSourceAppStore:   return @"AppStoreButton";
+        case ADAppInstallSourceSileo:      return @"SileoButton";
+        case ADAppInstallSourceTrollStore: return @"TrollStoreButton";
+        default:                           return nil;
+    }
+}
+
+- (NSString *)installSourceTitle {
+    switch ([self installSource]) {
+        case ADAppInstallSourceAppStore:   return @"App Store";
+        case ADAppInstallSourceSileo:      return @"Sileo";
+        case ADAppInstallSourceTrollStore: return @"TrollStore";
+        default:                           return @"系统应用";
+    }
+}
+
 - (BOOL)isDowngradeable {
     // 降级只对 App Store 安装的第三方应用开放：
     //   · 系统自带 / 苹果官方应用（即使从商店装过）→ 不给降级
@@ -424,7 +451,7 @@ static void ADResetLocationPermissionsForBundle(NSString *bundleIdentifier) {
     ADAppInstallType type = self.installType;
 
     // 卸载走 XPC 到 installd，放后台队列，别卡 SpringBoard 主线程
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
         BOOL ok = NO;
 
         // 系统应用直接拒绝
@@ -448,20 +475,30 @@ static void ADResetLocationPermissionsForBundle(NSString *bundleIdentifier) {
                 ADUninstallFn function = (ADUninstallFn)[workspace methodForSelector:uninstallSel];
                 if (function) ok = function(workspace, uninstallSel, bundleID, nil);
             }
-            // 巨魔应用系统卸载失败时，退回到直接删 bundle + 整层容器目录 + 数据容器
+            // 巨魔应用系统卸载失败时，退回到直接删整层容器目录（含 .app 与元数据）+ 数据容器
             if (!ok && type == ADAppInstallTypeTrollStore) {
                 NSFileManager *manager = [NSFileManager defaultManager];
-                if (bundleURL.path.length && access(bundleURL.path.fileSystemRepresentation, W_OK) == 0) {
-                    ok = [manager removeItemAtURL:bundleURL error:NULL];
+                NSString *bundlePath = bundleURL.path ?: @"";
+                NSString *containerDir = bundlePath.length ? bundlePath.stringByDeletingLastPathComponent : @"";
+                BOOL hasContainerDir = containerDir.length && [containerDir containsString:@"/var/containers/Bundle/Application/"];
+                NSString *targetPath = hasContainerDir ? containerDir : bundlePath;
+                if (targetPath.length && access(targetPath.fileSystemRepresentation, W_OK) == 0) {
+                    // bundle 容器与数据容器互不依赖，并行删，少等一轮 IO
+                    dispatch_group_t group = dispatch_group_create();
+                    dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0);
+                    __block BOOL removed = NO;
+                    dispatch_group_async(group, queue, ^{
+                        removed = [manager removeItemAtPath:targetPath error:NULL];
+                    });
+                    if (dataURL.path.length) {
+                        dispatch_group_async(group, queue, ^{
+                            [manager removeItemAtURL:dataURL error:NULL];
+                        });
+                    }
+                    dispatch_group_wait(group, DISPATCH_TIME_FOREVER);
+                    ok = removed;
                 }
                 if (ok) {
-                    NSString *containerDir = bundleURL.path.stringByDeletingLastPathComponent;
-                    if ([containerDir containsString:@"/var/containers/Bundle/Application/"]) {
-                        [manager removeItemAtPath:containerDir error:NULL];
-                    }
-                    if (dataURL.path.length) {
-                        [manager removeItemAtURL:dataURL error:NULL];
-                    }
                     // 直接删文件后让 LaunchServices 重建记录，图标才会跟着消失
                     Class workspaceClass2 = NSClassFromString(@"LSApplicationWorkspace");
                     id ws = [workspaceClass2 respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass2 performSelector:@selector(defaultWorkspace)] : nil;

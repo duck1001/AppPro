@@ -67,7 +67,7 @@
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     switch (section) {
         case 0: return 1;   // 头部
-        case 1: return 5;   // 激活方式 / 长按菜单子项 / 调试日志
+        case 1: return 4;   // 激活方式 / 长按菜单子项
         case 2: return 2;   // 接口 / 文件管理器
         case 3: return 1;   // 外观
         case 4: return 1;   // 使用说明
@@ -95,13 +95,9 @@
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
             [cell configureWithTitle:@"清理所有 App 缓存" switchKey:kShortcutClearCaches symbolName:@"trash.slash.fill"];
             return cell;
-        } else if (indexPath.row == 3) {
-            ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"快捷菜单：RootHide 黑名单" switchKey:kShortcutRootHide symbolName:@"shield.lefthalf.filled"];
-            return cell;
         } else {
             ADSwitchTableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:ADSwitchTableViewCell.reuseIdentifier];
-            [cell configureWithTitle:@"调试日志（os_log）" switchKey:kDebugLogging symbolName:@"terminal.fill"];
+            [cell configureWithTitle:@"快捷菜单：RootHide 黑名单" switchKey:kShortcutRootHide symbolName:@"shield.lefthalf.filled"];
             return cell;
         }
     } else if (indexPath.section == 2) {

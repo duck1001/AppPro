@@ -66,14 +66,17 @@
     return self.isDarkStyle ? UIBlurEffectStyleDark : UIBlurEffectStyleLight;
 }
 
+- (UIColor *)panelBackgroundColor {
+    // 静态色：深色纯黑 / 浅色纯白，不使用动态语义色
+    return self.isDarkStyle ? [UIColor blackColor] : [UIColor whiteColor];
+}
+
 - (UIColor *)primaryTextColor {
-    // 自动外观下：浅色全黑、深色全白
     return self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
 }
 
 - (UIColor *)secondaryTextColor {
-    // 按用户要求：不再区分主/次，浅色一律黑、深色一律白
-    return self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
+    return self.isDarkStyle ? [UIColor colorWithWhite:1.0 alpha:0.62] : [UIColor colorWithWhite:0.0 alpha:0.5];
 }
 
 - (UIColor *)actionsBarIconTintColor {
@@ -81,16 +84,16 @@
 }
 
 - (UIColor *)tableSeparatorColor {
-    return [UIColor separatorColor];
+    return self.isDarkStyle ? [UIColor colorWithWhite:1.0 alpha:0.14] : [UIColor colorWithWhite:0.0 alpha:0.12];
 }
 
 - (UIColor *)tableHeaderTextColor {
-    return self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
+    return self.isDarkStyle ? [UIColor colorWithWhite:1.0 alpha:0.62] : [UIColor colorWithWhite:0.0 alpha:0.5];
 }
 
 - (UIView *)tableCellSelectedBackgroundView {
     UIView *backgroundView = [[UIView alloc] init];
-    backgroundView.backgroundColor = self.isDarkStyle ? [[UIColor grayColor] colorWithAlphaComponent:0.15] : [[UIColor grayColor] colorWithAlphaComponent:0.35];
+    backgroundView.backgroundColor = self.isDarkStyle ? [UIColor colorWithWhite:1.0 alpha:0.08] : [UIColor colorWithWhite:0.0 alpha:0.06];
     return backgroundView;
 }
 
@@ -111,7 +114,7 @@
     UIImageView *imageView = [[UIImageView alloc] initWithImage:image];
     imageView.frame = CGRectMake(0, 0, 12, 16);
     imageView.contentMode = UIViewContentModeScaleAspectFit;
-    imageView.tintColor = self.isDarkStyle ? [UIColor colorWithRed:0.66 green:0.66 blue:0.66 alpha:0.7] : [[UIColor grayColor] colorWithAlphaComponent:0.7];
+    imageView.tintColor = self.isDarkStyle ? [UIColor colorWithWhite:1.0 alpha:0.5] : [UIColor colorWithWhite:0.0 alpha:0.35];
     return imageView;
 }
 
@@ -122,7 +125,7 @@
     } else {
         activityIndicatorView = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
     }
-    activityIndicatorView.color = [self secondaryTextColor];
+    activityIndicatorView.color = self.isDarkStyle ? [UIColor whiteColor] : [UIColor blackColor];
     return activityIndicatorView;
 }
 

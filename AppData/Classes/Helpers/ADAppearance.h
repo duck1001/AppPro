@@ -23,6 +23,9 @@ typedef NS_ENUM(NSInteger, ADAppearanceStyle) {
 
 - (BOOL)isDarkStyle;
 
+/// 面板不透明静态底色（深色纯黑 / 浅色纯白）
+- (UIColor *)panelBackgroundColor;
+
 - (UIBlurEffectStyle)blurEffectStyle;
 
 - (UIColor *)primaryTextColor;
