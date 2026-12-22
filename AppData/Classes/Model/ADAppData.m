@@ -442,6 +442,45 @@ static void ADResetLocationPermissionsForBundle(NSString *bundleIdentifier) {
     return @"0";
 }
 
+- (void)resolveDiskUsageIfNeededWithCompletion:(void (^)(void))completion {
+    if (self.diskUsage > 0 && self.diskUsageString.length) {
+        if (completion) dispatch_async(dispatch_get_main_queue(), completion);
+        return;
+    }
+    NSURL *bundleURL = self.bundleURL ?: (self.appProxy ? [self.appProxy bundleURL] : nil);
+    if (!bundleURL.path.length) {
+        if (completion) dispatch_async(dispatch_get_main_queue(), completion);
+        return;
+    }
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        unsigned long long total = 0;
+        [[NSFileManager defaultManager] nr_getAllocatedSize:&total ofDirectoryAtURL:bundleURL error:nil];
+        if (total == 0) {
+            // 兜底：逐文件累加，兼容 nr_getAllocatedSize 返回失败的情况
+            NSDirectoryEnumerator *enumerator = [[NSFileManager defaultManager] enumeratorAtURL:bundleURL
+                                                                     includingPropertiesForKeys:@[NSURLFileSizeKey, NSURLIsRegularFileKey]
+                                                                                        options:0
+                                                                                   errorHandler:nil];
+            for (NSURL *file in enumerator) {
+                NSNumber *isRegular = nil;
+                NSNumber *size = nil;
+                [file getResourceValue:&isRegular forKey:NSURLIsRegularFileKey error:nil];
+                if (!isRegular.boolValue) continue;
+                [file getResourceValue:&size forKey:NSURLFileSizeKey error:nil];
+                total += size.unsignedLongLongValue;
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (total > 0) {
+                self.diskUsage = (NSInteger)total;
+                self.diskUsageString = [NSByteCountFormatter stringFromByteCount:(long long)total countStyle:NSByteCountFormatterCountStyleFile];
+            }
+            if (completion) completion();
+        });
+    });
+}
+
 #pragma mark - Uninstall
 
 - (void)uninstallApp:(void (^)(BOOL))completion {

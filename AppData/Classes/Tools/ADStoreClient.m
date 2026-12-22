@@ -45,6 +45,12 @@ static long long ADStoreLongLong(id value) {
 - (void)fetchVersionsFromSingleSource:(ADStoreSource)source
                               trackID:(unsigned long long)trackID
                            completion:(void (^)(NSArray<ADStoreVersion *> *, NSString *))completion;
+- (void)lookupLatestVersionForTrackID:(unsigned long long)trackID
+                           completion:(void (^)(NSString *latestVersion, unsigned long long trackID, NSString *errorMessage))completion;
+- (void)lookupLatestVersionWithURLs:(NSArray<NSString *> *)urls
+                            atIndex:(NSUInteger)index
+                            trackID:(unsigned long long)trackID
+                         completion:(void (^)(NSString *latestVersion, unsigned long long trackID, NSString *errorMessage))completion;
 @end
 
 static NSMutableDictionary<NSString *, NSNumber *> *ADStoreTrackIDCache(void) {
@@ -71,7 +77,7 @@ static NSMutableDictionary<NSString *, NSNumber *> *ADStoreTrackIDCache(void) {
         NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
         config.timeoutIntervalForRequest = 15;
         config.timeoutIntervalForResource = 25;
-        config.HTTPAdditionalHeaders = @{@"User-Agent": @"AppPro/1.1"};
+        config.HTTPAdditionalHeaders = @{@"User-Agent": @"AppPro/1.2"};
         _session = [NSURLSession sessionWithConfiguration:config];
     }
     return self;
@@ -336,6 +342,91 @@ static NSMutableDictionary<NSString *, NSNumber *> *ADStoreTrackIDCache(void) {
             return;
         }
         [self lookupTrackIDWithURLStrings:urlStrings atIndex:index + 1 bundleID:bundleID cache:cache completion:completion];
+    }];
+    [task resume];
+}
+
+- (void)fetchLatestVersionForBundleID:(NSString *)bundleID
+                               itemID:(NSString *)itemID
+                           completion:(void (^)(NSString *, unsigned long long, NSString *))completion {
+    unsigned long long trackID = itemID.length ? strtoull(itemID.UTF8String, NULL, 10) : 0;
+    if (![self isValidTrackID:trackID]) {
+        trackID = [self cachedTrackIDForBundleID:bundleID];
+    }
+    if ([self isValidTrackID:trackID]) {
+        [self lookupLatestVersionForTrackID:trackID completion:completion];
+        return;
+    }
+    if (!bundleID.length) {
+        if (completion) completion(nil, 0, @"缺少标识符");
+        return;
+    }
+    __weak typeof(self) weakSelf = self;
+    [self resolveTrackIDForBundleID:bundleID completion:^(unsigned long long resolved) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self) return;
+        if (![self isValidTrackID:resolved]) {
+            if (completion) completion(nil, 0, @"取不到 App Store ID");
+            return;
+        }
+        [self lookupLatestVersionForTrackID:resolved completion:completion];
+    }];
+}
+
+- (void)lookupLatestVersionForTrackID:(unsigned long long)trackID
+                           completion:(void (^)(NSString *, unsigned long long, NSString *))completion {
+    if (![self isValidTrackID:trackID]) {
+        if (completion) completion(nil, 0, @"无效的 App Store ID");
+        return;
+    }
+    NSArray<NSString *> *urls = @[
+        [NSString stringWithFormat:@"https://itunes.apple.com/lookup?id=%llu", trackID],
+        [NSString stringWithFormat:@"https://itunes.apple.com/lookup?id=%llu&country=cn", trackID],
+    ];
+    [self lookupLatestVersionWithURLs:urls atIndex:0 trackID:trackID completion:completion];
+}
+
+- (void)lookupLatestVersionWithURLs:(NSArray<NSString *> *)urls
+                            atIndex:(NSUInteger)index
+                            trackID:(unsigned long long)trackID
+                         completion:(void (^)(NSString *, unsigned long long, NSString *))completion {
+    if (index >= urls.count) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(nil, trackID, @"未查到 App Store 版本");
+        });
+        return;
+    }
+    NSURL *url = [NSURL URLWithString:urls[index]];
+    NSURLSessionDataTask *task = [self.session dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSString *version = nil;
+        unsigned long long resultID = trackID;
+        @try {
+            NSInteger status = [response isKindOfClass:[NSHTTPURLResponse class]] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+            if (!error && status < 400 && data.length) {
+                id json = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+                if ([json isKindOfClass:[NSDictionary class]]) {
+                    NSArray *results = json[@"results"];
+                    if ([results isKindOfClass:[NSArray class]] && results.count) {
+                        id row = results.firstObject;
+                        if ([row isKindOfClass:[NSDictionary class]]) {
+                            version = ADStoreString(row[@"version"]);
+                            long long tid = ADStoreLongLong(row[@"trackId"]);
+                            if (tid > 0) resultID = (unsigned long long)tid;
+                        }
+                    }
+                }
+            }
+        } @catch (NSException *exception) {
+            ADLog(@"[AppPro] latest version parse failed: %@", exception);
+            version = nil;
+        }
+        if (version.length) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (completion) completion(version, resultID, nil);
+            });
+            return;
+        }
+        [self lookupLatestVersionWithURLs:urls atIndex:index + 1 trackID:trackID completion:completion];
     }];
     [task resume];
 }

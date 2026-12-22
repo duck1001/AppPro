@@ -25,6 +25,9 @@
 #define kAppDataAppearancePreferencesChangedNotification    @"com.milkway.apppro.appearance-preferences-changed"
 // Darwin 跨进程通知：设置 App 写完就发，SpringBoard 收到后同步并转成本进程通知
 #define kAppDataPreferencesChangedDarwinNotification        "com.milkway.apppro.preferences-changed"
+// 设置页 → SpringBoard 的维护动作
+#define kAppDataMaintenanceRespringNotification             "com.milkway.apppro.maintenance.respring"
+#define kAppDataMaintenanceRebuildIconsNotification         "com.milkway.apppro.maintenance.rebuildicons"
 
 typedef NS_ENUM(NSInteger, ADFileManagerKind) {
     ADFileManagerKindFilza = 0,
@@ -60,6 +63,11 @@ typedef NS_ENUM(NSInteger, ADFileManagerKind) {
 #pragma mark - Activation
 + (BOOL)swipeUpEnabled;
 + (BOOL)forceTouchMenuEnabled;
+
+#pragma mark - 维护
+/// 设置页发 Darwin 通知，SpringBoard 侧收到后重启桌面 / 重建图标缓存
++ (void)requestRespring;
++ (void)requestRebuildIconCache;
 
 #pragma mark - App Names
 + (NSString *)customAppNameForBundleIdentifier:(NSString *)identifier;

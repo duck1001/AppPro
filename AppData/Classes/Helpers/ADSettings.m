@@ -138,6 +138,16 @@
     return [self boolForKey:kForceTouchMenuEnabled];
 }
 
+#pragma mark - 维护
+
++ (void)requestRespring {
+    notify_post(kAppDataMaintenanceRespringNotification);
+}
+
++ (void)requestRebuildIconCache {
+    notify_post(kAppDataMaintenanceRebuildIconsNotification);
+}
+
 #pragma mark - Appearance
 
 + (ADAppearanceStyle)appearanceStyle {

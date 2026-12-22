@@ -85,7 +85,7 @@ static const unsigned long long kADIPAMaxDownloadBytes = 2ULL * 1024 * 1024 * 10
     NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     config.timeoutIntervalForRequest = 30;
     config.timeoutIntervalForResource = 600;
-    config.HTTPAdditionalHeaders = @{@"User-Agent": @"AppPro/1.1"};
+    config.HTTPAdditionalHeaders = @{@"User-Agent": @"AppPro/1.2"};
 
     // delegateQueue 传 nil → 系统自己开串行队列，不占主线程
     self.session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:nil];

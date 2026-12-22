@@ -1,6 +1,7 @@
 #import "ADDataViewController.h"
 #import "ADRoothideManager.h"
 #import "ADProgressHUD.h"
+#import <notify.h>
 
 /// 黑名单变化后重建该 App 的快捷菜单（定义在文件末尾）
 static void ADRefreshShortcutItemsForBundleID(NSString *bundleID);
@@ -100,7 +101,7 @@ static BOOL ADIsOwnShortcutType(id type) {
         if (@available(iOS 13.0, *)) {
             [ADHelper setInterfaceStyleHint:self.traitCollection.userInterfaceStyle];
         }
-        if ([ADSettings forceTouchMenuEnabled] && [self ad_isSupportedIcon]) {
+        if ([self ad_isSupportedIcon]) {
             NSString *bundleID = [ADHelper bundleIdentifierForIconView:self];
             if (bundleID.length) {
                 NSMutableArray *newItems = [NSMutableArray arrayWithArray:items?:@[]];
@@ -266,7 +267,39 @@ static void ADRefreshShortcutItemsForBundleID(NSString *bundleID) {
 %end
 
 
+/// 设置页发来的维护动作：重启桌面 / 重建图标缓存
+static void ADSetupMaintenanceNotifications(void) {
+    int token = 0;
+    notify_register_dispatch(kAppDataMaintenanceRespringNotification, &token, dispatch_get_main_queue(), ^(int __unused t) {
+        [ADHelper respring];
+    });
+    notify_register_dispatch(kAppDataMaintenanceRebuildIconsNotification, &token, dispatch_get_main_queue(), ^(int __unused t) {
+        ADProgressHUD *hud = [[ADProgressHUD alloc] initWithTitle:@"重建图标缓存"];
+        [hud updateDetail:@"请稍候…"];
+        UIViewController *root = [ADHelper topViewController];
+        if (root && !root.presentedViewController) {
+            [root presentViewController:hud animated:YES completion:^{
+                [ADHelper rebuildIconCacheWithCompletion:^(BOOL success) {
+                    [hud updateProgress:1.0];
+                    [hud updateTitle:success ? @"图标缓存已重建" : @"重建失败"];
+                    [hud updateDetail:success ? @"桌面图标已刷新" : @"系统接口不可用"];
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.8 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                        [hud dismissViewControllerAnimated:YES completion:nil];
+                    });
+                }];
+            }];
+        } else {
+            [ADHelper rebuildIconCacheWithCompletion:nil];
+        }
+    });
+    // 设置页开关变化后，立即按新开关重建所有 App 的 3D Touch 项
+    notify_register_dispatch(kAppDataPreferencesChangedDarwinNotification, &token, dispatch_get_main_queue(), ^(int __unused t) {
+        [ADHelper refreshAllApplicationShortcutItems];
+    });
+}
+
 %ctor {
     %init(SHARED_HOOKS);
     %init(IOS13_AND_NEWER_HOOKS);
+    ADSetupMaintenanceNotifications();
 }

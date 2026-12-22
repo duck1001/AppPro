@@ -73,8 +73,7 @@ typedef NS_ENUM(NSInteger, ADActionKind) {
     } else if ([self isAppGroupsSection:section]) {
         return self.appData.appGroups.count;
     } else if ([self isManageSection:section]) {
-        //return 6;
-        return 2;
+        return 2;   // 操作条 / 更多信息
     }
     return 0;
 }

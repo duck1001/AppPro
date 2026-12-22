@@ -11,6 +11,7 @@
 #import "ADTitleSectionHeaderView.h"
 #import "ADMainDataSource.h"
 #import "ADMoreDataSource.h"
+#import "ADStoreClient.h"
 #import <objc/runtime.h>
 
 @interface ADDataViewController ()
@@ -26,6 +27,8 @@
 @property (nonatomic, strong) UIButton *identifierLabel;
 @property (nonatomic, strong) UIButton *identifierCopyButton;
 @property (nonatomic, strong) UILabel *versionLabel;
+/// iTunes 查到的新版本号（比本机新才有值）
+@property (nonatomic, copy) NSString *availableUpdateVersion;
 @property (nonatomic, strong) UIButton *appStoreButton;
 
 @property (nonatomic, strong) ADMainDataSource *mainDataSource;
@@ -67,6 +70,21 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
         if ([name containsString:token]) return YES;
     }
     return NO;
+}
+
+static NSComparisonResult ADCompareVersionStrings(NSString *a, NSString *b) {
+    if (!a.length || !b.length) return NSOrderedSame;
+    NSCharacterSet *separators = [NSCharacterSet characterSetWithCharactersInString:@".-_ "];
+    NSArray<NSString *> *pa = [a componentsSeparatedByCharactersInSet:separators];
+    NSArray<NSString *> *pb = [b componentsSeparatedByCharactersInSet:separators];
+    NSUInteger count = MAX(pa.count, pb.count);
+    for (NSUInteger i = 0; i < count; i++) {
+        NSInteger va = i < pa.count ? [pa[i] integerValue] : 0;
+        NSInteger vb = i < pb.count ? [pb[i] integerValue] : 0;
+        if (va < vb) return NSOrderedAscending;
+        if (va > vb) return NSOrderedDescending;
+    }
+    return NSOrderedSame;
 }
 
 @implementation ADDataViewController
@@ -471,6 +489,48 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     self.appStoreButton.accessibilityLabel = [NSString stringWithFormat:@"安装来源：%@", [self.appData installSourceTitle]];
 }
 
+/// 版本行：版本号 — 占用大小，查到新版本时追加蓝色「可更新至 x.y.z」
+- (void)updateVersionLabel {
+    if (![self.appData isApplication]) {
+        self.versionLabel.text = @"—";
+        return;
+    }
+    NSString *base = self.appData.version ?: @"";
+    if (self.appData.diskUsage > 0 && self.appData.diskUsageString.length) {
+        base = [base stringByAppendingFormat:@"  —  %@", self.appData.diskUsageString];
+    }
+    NSDictionary *baseAttrs = @{
+        NSFontAttributeName: self.versionLabel.font,
+        NSForegroundColorAttributeName: [ADAppearance.sharedInstance secondaryTextColor],
+    };
+    NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:base attributes:baseAttrs];
+    if (self.availableUpdateVersion.length) {
+        NSString *suffix = [NSString stringWithFormat:@"  ·  可更新至 %@", self.availableUpdateVersion];
+        [text appendAttributedString:[[NSAttributedString alloc] initWithString:suffix attributes:@{
+            NSFontAttributeName: self.versionLabel.font,
+            NSForegroundColorAttributeName: [UIColor systemBlueColor],
+        }]];
+    }
+    self.versionLabel.attributedText = text;
+}
+
+/// App Store 安装的第三方 App 异步查最新版本，查到更新时把版本行染蓝提示
+- (void)checkForUpdates {
+    if (![self.appData isApplication] || ![self.appData isDowngradeable]) return;
+    __weak typeof(self) weakSelf = self;
+    NSString *itemID = [self.appData storeItemID] ?: @"0";
+    [[ADStoreClient sharedInstance] fetchLatestVersionForBundleID:self.appData.bundleIdentifier
+                                                           itemID:itemID
+                                                       completion:^(NSString *latestVersion, unsigned long long trackID, NSString *errorMessage) {
+        __strong typeof(weakSelf) self = weakSelf;
+        if (!self || !latestVersion.length) return;
+        if (ADCompareVersionStrings(self.appData.version, latestVersion) == NSOrderedAscending) {
+            self.availableUpdateVersion = latestVersion;
+            [self updateVersionLabel];
+        }
+    }];
+}
+
 - (void)configureViewWithAppData {
     self.iconImageView.image = self.appData.iconImage;
     [self updateInstallSourceButton];
@@ -479,11 +539,16 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
         NSString *customIconName = self.appData.customIconName;
         [self.nameLabel setTitle:customIconName?:self.appData.name forState:UIControlStateNormal];
         [self.identifierLabel setTitle:self.appData.bundleIdentifier forState:UIControlStateNormal];
-        if (self.appData.diskUsage > 0 && self.appData.diskUsageString) {
-            self.versionLabel.text = [self.appData.version stringByAppendingFormat:@"  —  %@",self.appData.diskUsageString];
-        } else {
-            self.versionLabel.text = self.appData.version;
-        }
+        self.availableUpdateVersion = nil;
+        [self updateVersionLabel];
+        // TrollStore / Sileo 装的 App：staticDiskUsage 是 0，后台扫 bundle 目录补上占用大小
+        __weak typeof(self) weakSelf = self;
+        [self.appData resolveDiskUsageIfNeededWithCompletion:^{
+            __strong typeof(weakSelf) self = weakSelf;
+            if (!self) return;
+            [self updateVersionLabel];
+        }];
+        [self checkForUpdates];
     } else {
         [self.nameLabel setTitle:@"非应用程序" forState:UIControlStateNormal];
         [self.nameLabel setEnabled:NO];
@@ -645,6 +710,7 @@ static BOOL ADShouldDismissForSwitcherNotification(NSString *name) {
     [self.nameLabel setTitleColor:primaryLabelColor forState:UIControlStateNormal];
     [self.identifierLabel setTitleColor:secondaryLabelsColor forState:UIControlStateNormal];
     self.versionLabel.textColor = secondaryLabelsColor;
+    [self updateVersionLabel];
     [self.identifierCopyButton setTintColor:secondaryLabelsColor];
     [self.nameEditButton setTintColor:secondaryLabelsColor];
     [self.appStoreButton setTintColor:secondaryLabelsColor];

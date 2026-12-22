@@ -10,6 +10,8 @@
 
 #import <dlfcn.h>
 #include <sys/stat.h>
+#include <signal.h>
+#include <unistd.h>
 
 @interface LSApplicationWorkspace : NSObject
 + (instancetype)defaultWorkspace;
@@ -690,8 +692,11 @@ static UIUserInterfaceStyle gADShortcutStyleHint = UIUserInterfaceStyleUnspecifi
 + (NSArray *)applicationShortcutItemsForBundleIdentifier:(NSString *)bundleIdentifier {
     NSMutableArray *items = [NSMutableArray array];
 
-    SBSApplicationShortcutItem *appItem = [self applicationShortcutItem];
-    if (appItem) [items addObject:appItem];
+    // App Pro 面板入口由「长按 app 图标」控制；下面两个 3D Touch 功能项各由自己的开关控制
+    if ([ADSettings forceTouchMenuEnabled]) {
+        SBSApplicationShortcutItem *appItem = [self applicationShortcutItem];
+        if (appItem) [items addObject:appItem];
+    }
 
     if ([ADSettings shortcutClearCachesEnabled]) {
         [items addObject:[self shortcutItemWithTitle:@"清理 app 缓存"
@@ -709,7 +714,6 @@ static UIUserInterfaceStyle gADShortcutStyleHint = UIUserInterfaceStyleUnspecifi
 }
 
 + (void)refreshAllApplicationShortcutItems {
-    if (![ADSettings forceTouchMenuEnabled]) return;
     Class controllerClass = NSClassFromString(@"SBApplicationController");
     id controller = [controllerClass respondsToSelector:@selector(sharedInstance)] ? [controllerClass performSelector:@selector(sharedInstance)] : nil;
     SEL allSel = NSSelectorFromString(@"allApplications");
@@ -748,6 +752,49 @@ static UIUserInterfaceStyle gADShortcutStyleHint = UIUserInterfaceStyleUnspecifi
             ADLog(@"[AppPro] 刷新快捷菜单图标失败: %@", exception);
         }
     }
+}
+
+#pragma mark - 维护
+
++ (void)respring {
+    ADLog(@"[AppPro] respring requested");
+    // 留一点时间把日志刷掉，再结束 SpringBoard，由 launchd 自动拉起
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.20 * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        kill(getpid(), SIGKILL);
+    });
+}
+
++ (void)rebuildIconCacheWithCompletion:(void (^)(BOOL))completion {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        BOOL ok = NO;
+        @try {
+            Class workspaceClass = NSClassFromString(@"LSApplicationWorkspace");
+            id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? [workspaceClass performSelector:@selector(defaultWorkspace)] : nil;
+            if (workspace) {
+                SEL rebuildSel = NSSelectorFromString(@"rebuildApplicationDatabasesForSystem:internal:");
+                if ([workspace respondsToSelector:rebuildSel]) {
+                    typedef void (*ADRebuildFn)(id, SEL, BOOL, BOOL);
+                    ADRebuildFn rebuild = (ADRebuildFn)[workspace methodForSelector:rebuildSel];
+                    if (rebuild) {
+                        rebuild(workspace, rebuildSel, NO, YES);
+                        ok = YES;
+                    }
+                }
+                SEL invalidateSel = NSSelectorFromString(@"invalidateIconCache");
+                if ([workspace respondsToSelector:invalidateSel]) {
+                    typedef void (*ADInvalidateFn)(id, SEL);
+                    ADInvalidateFn invalidate = (ADInvalidateFn)[workspace methodForSelector:invalidateSel];
+                    if (invalidate) invalidate(workspace, invalidateSel);
+                }
+            }
+        } @catch (NSException *exception) {
+            ADLog(@"[AppPro] 重建图标缓存失败: %@", exception);
+            ok = NO;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(ok);
+        });
+    });
 }
 
 @end

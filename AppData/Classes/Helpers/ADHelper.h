@@ -48,6 +48,11 @@
 
 + (void)openDirectoryAtURL:(NSURL *)url fromController:(UIViewController *)controller;
 
+/// 重启桌面（结束 SpringBoard，由 launchd 拉起）
++ (void)respring;
+/// 重建 LaunchServices 图标缓存并让 SpringBoard 刷新图标
++ (void)rebuildIconCacheWithCompletion:(void (^)(BOOL success))completion;
+
 + (SBSApplicationShortcutItem *)applicationShortcutItem;
 + (NSArray *)applicationShortcutItems;
 + (NSArray *)applicationShortcutItemsForBundleIdentifier:(NSString *)bundleIdentifier;

@@ -8,6 +8,7 @@
 #import "ADMoreDataSource.h"
 #import "ADAppData.h"
 #import "ADDataViewController.h"
+#import "ADPreferenceBrowserViewController.h"
 
 @interface ADMoreDataSource ()
 @property (nonatomic, assign) NSInteger expandedSection;
@@ -47,7 +48,7 @@
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section == 0) {
-        return 3;
+        return 4;   // 内部版本号 / 最低系统 / 平台构建 / 偏好文件
     } else {
         return self.expandedSection == section ? [self numberOfRowsInSection:section] : 0;
     }
@@ -66,6 +67,7 @@
             cell.detailTextLabel.font = [UIFont systemFontOfSize:12.5];
         }
         [ADAppearance applyStylesToCell:cell];
+        cell.accessoryView = nil;
         if (indexPath.row == 0) {
             cell.textLabel.text = @"内部版本号";
             cell.detailTextLabel.text = self.appData.internalVersion.length ? self.appData.internalVersion : @"—";
@@ -77,6 +79,10 @@
             cell.textLabel.text = @"平台构建版本";
             NSString *platform = [self.appData.platformVersion isKindOfClass:[NSString class]] ? self.appData.platformVersion : nil;
             cell.detailTextLabel.text = platform.length ? platform : @"—";
+        } else if (indexPath.row == 3) {
+            cell.textLabel.text = @"偏好文件";
+            cell.detailTextLabel.text = @"浏览 / 编辑";
+            cell.accessoryView = [ADAppearance.sharedInstance tableCellChevronImageView];
         }
         return cell;
     } else {
@@ -123,6 +129,10 @@
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
 
     if (indexPath.section == 0) {
+        if (indexPath.row == 3) {
+            [self openPreferenceBrowser];
+            return;
+        }
         UITableViewCell *cell = [tableView cellForRowAtIndexPath:indexPath];
         NSString *text = cell.detailTextLabel.text;
         if (text.length) [[UIPasteboard generalPasteboard] setString:text];
@@ -148,6 +158,14 @@
         }]];
         [self.dataViewController presentViewController:alertController animated:YES completion:nil];
     }
+}
+
+- (void)openPreferenceBrowser {
+    if (self.dataViewController.presentedViewController) return;
+    ADPreferenceBrowserViewController *browser = [[ADPreferenceBrowserViewController alloc] initWithAppData:self.appData];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:browser];
+    nav.modalPresentationStyle = UIModalPresentationPageSheet;
+    [self.dataViewController presentViewController:nav animated:YES completion:nil];
 }
 
 - (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section {

@@ -67,6 +67,9 @@ typedef NS_ENUM(NSInteger, ADAppInstallSource) {
 @property (nonatomic, assign) NSInteger diskUsage;
 @property (nonatomic, strong) NSString *diskUsageString;
 
+/// LSApplicationProxy.staticDiskUsage 为 0 时（TrollStore / Sileo 装的 App）现场扫 bundle 目录补算占用
+- (void)resolveDiskUsageIfNeededWithCompletion:(void (^)(void))completion;
+
 // More Info
 @property (nonatomic, strong) NSDictionary *entitlements;
 @property (nonatomic, strong) NSArray <NSString *> *entitlementsIdentifiers;
